@@ -367,12 +367,14 @@ test('global settings change the wizard settings and shared models without a pro
   assert.match(text(section('Cloudflare Tunnel')), /未配置/); assert.equal(buttons(section('Cloudflare Tunnel'), '撤销 token').length, 0);
 
   // The accounts category merges bot accounts and installation archives into the unified Bot -> Org -> Repo table,
-  // followed by the wizard's App (flagging the webhook left on the old address) and rate limits.
-  await open('accounts'); assert.deepEqual(cards(), ['机器人与组织仓库', '系统初始化使用的 GitHub App', '平台排队限流状态', 'GitHub 请求额度']);
-  const app = () => section('系统初始化使用的 GitHub App');
-  assert.match(text(app()), /webhook 不在当前公网地址下/);
+  // The wizard's App and rate limits have dedicated tabs.
+  await open('accounts'); assert.deepEqual(cards(), ['机器人与组织仓库']);
   assert.deepEqual(section('机器人与组织仓库').querySelectorAll('tr.gh-account-row .gh-account-name').map(node => node.textContent), ['First App', 'Second App', 'Token account']);
   assert.match(text(section('机器人与组织仓库')), /凭据已撤销/); assert.ok(buttons(section('机器人与组织仓库'), '新增账号').length);
+  await open('github?tab=limits'); assert.deepEqual(cards(), ['平台排队限流状态', 'GitHub 请求额度']);
+  await open('github?tab=app');
+  const app = () => section('系统初始化使用的 GitHub App');
+  assert.match(text(app()), /webhook 不在当前公网地址下/);
   // Only registered GitHub Apps are offered; switching writes the webhook to the verified address.
   const apps = app().querySelectorAll('li');
   assert.deepEqual(apps.map(row => row.querySelector('button').textContent), ['重新检查', '改用此 App']);

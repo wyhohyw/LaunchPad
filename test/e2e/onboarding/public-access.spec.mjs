@@ -16,8 +16,11 @@ async function localLogin(page, origin, password) {
 // #1039: a settings card title is an h2 under the page h1 (sub-sections inside a card are h3).
 const cards = page => page.locator('#settings-panel .desk-endpoints > h2').allInnerTexts();
 async function loginCard(page) {
-  await page.locator('.desk-endpoint').filter({ hasText: 'GitHub 登录' }).getByRole('button', { name: '详情' }).click();
-  return page.locator('#settings-panel .desk-endpoints > .side-card').filter({ has: page.getByRole('heading', { name: 'GitHub 登录（只读）', exact: true }) });
+  if (!page.url().endsWith('#/settings/github?tab=login')) {
+    await page.getByRole('link', { name: '登录设置', exact: true }).click();
+    await expect(page.getByTestId('settings-tab-github-login')).toHaveAttribute('aria-current', 'page');
+  }
+  return page.locator('#settings-panel .side-card').filter({ has: page.getByRole('heading', { name: 'GitHub 登录（只读）', exact: true }) });
 }
 
 test('公网接入同屏显示地址、验证结果、Tunnel 与只读的 GitHub 登录配置，且不新增请求', async ({ page }) => {
@@ -33,6 +36,7 @@ test('公网接入同屏显示地址、验证结果、Tunnel 与只读的 GitHub
     await expect(page.getByTestId('settings-rerun-onboarding')).toHaveAttribute('href', '#/settings/onboarding');
     // 同屏展示公网 HTTPS 地址、公开看板独立域名、Tunnel 状态、只读 GitHub 登录配置与外部执行兑换地址。
     await expect.poll(() => cards(page)).toEqual(['公网入口', '身份与外部执行', '关联检查']);
+    await expect(page.locator('#settings-panel')).toContainText('还没有验证过的公网地址');
     const card = await loginCard(page);
     await expect(card).toContainText('未启用：只能用本地账号登录');
     // 没保存过配置就不点名任何 App：这里说「未配置」，与下一行的「Client ID 未填写」一致。
@@ -43,11 +47,10 @@ test('公网接入同屏显示地址、验证结果、Tunnel 与只读的 GitHub
     await expect(card).toContainText(h.admin + '/auth/github/callback');
     // 只读：没有输入框、选择框或按钮，只有一条去向导第 3 步的链接。
     await expect(card.locator('input, select, textarea, button')).toHaveCount(0);
-    await expect(card.getByRole('link', { name: '系统初始化第 3 步（GitHub 登录）', exact: true })).toHaveAttribute('href', '#/settings/onboarding/2');
+    await expect(card.getByRole('link', { name: '配置登录方式', exact: true })).toHaveAttribute('href', '#/settings/onboarding/2');
     await expect(card).toContainText('切换认证方式、更换 GitHub App 或更换 Client ID 后，现有 GitHub 会话将失效');
-    await expect(page.locator('#settings-panel')).toContainText('还没有验证过的公网地址');
-    // 这一页沿用打开控制台时已经发出的请求：只读登录配置不再多读一次接口。
-    expect(reads.filter(path => path === '/api/onboarding')).toHaveLength(1);
+    // 公网摘要与登录详情各读取一次当前状态。
+    expect(reads.filter(path => path === '/api/onboarding')).toHaveLength(2);
     expect(reads.filter(path => path.includes('github-login'))).toEqual([]);
     expect(errors).toEqual([]);
   } finally { await h.stop(); rmSync(h.directory, { recursive: true, force: true }); }
@@ -109,7 +112,7 @@ test('已启用现有工作 GitHub App 时只读页展示关联 App 与回调地
     await expect(card).not.toContainText('历史遗留');
     await expect(card.locator('input, select, textarea, button')).toHaveCount(0);
     expect(await page.locator('#settings-panel').innerText()).not.toContain(secret);
-    expect(reads.filter(path => path === '/api/onboarding')).toHaveLength(1);
+    expect(reads.filter(path => path === '/api/onboarding')).toHaveLength(2);
     expect(reads.filter(path => path.includes('github-login'))).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

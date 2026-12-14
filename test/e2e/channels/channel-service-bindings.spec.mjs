@@ -26,6 +26,16 @@ test('project Feishu groups keep repository scope, task permissions and return n
     await page.getByLabel('密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.locator('[data-module="settings"] svg path').first()).toHaveAttribute('d', 'M4 6h8m4 0h4M4 12h3m4 0h9M4 18h10m4 0h2M12 4v4M7 10v4M14 16v4');
+    await page.getByTestId('settings-tab-feishu-mine').click();
+    await expect(page.locator('#feishu-identity')).toBeVisible();
+    await expect(page.getByRole('link', { name: '查看全部飞书会话' })).toHaveAttribute('href', '#/conversations');
+    await page.getByTestId('settings-tab-feishu-groups').click();
+    await page.getByLabel('按项目筛选群聊').selectOption('101');
+    await expect(page.getByRole('link', {name: '创建群绑定'})).toHaveAttribute('href', '#/settings/feishu?tab=groups&project=101&group=new');
+    await page.getByRole('link', { name: '创建群绑定' }).click();
+    await expect(page.getByRole('checkbox', {name: 'fixture/project-101', exact: true})).toBeChecked();
+    await page.getByRole('link', { name: /返回项目群聊/ }).click();
+    await expect(page.getByLabel('按项目筛选群聊')).toHaveValue('101');
     const project = h.admin + '/#/projects/101/members?tab=feishu';
     await page.locator('a[href="#/projects/101/members?tab=feishu"]').first().click();
     await expect(page.getByTestId('members-tab-feishu')).toHaveAttribute('aria-current', 'page');
@@ -56,6 +66,21 @@ test('project Feishu groups keep repository scope, task permissions and return n
     await page.goto(h.admin + '/' + href.replace('101/members','102/members'));
     await expect(page.getByText(/该群未覆盖此项目/)).toBeVisible();
     await expect(page.locator('#feishu-group-editor')).toHaveCount(0);
+    await page.setViewportSize({ width: 584, height: 620 });
+    const groups = h.admin + '/#/settings/feishu?tab=groups&project=101';
+    await page.goto(groups);
+    await expect(page.locator('#console-secondary-nav').getByText('飞书连接')).toBeVisible();
+    await expect(row).toHaveCount(1);
+    await row.getByText('权限、提示词、用量与管理', { exact: true }).click();
+    await expect(row.locator('dl')).toContainText('累计用量');
+    await row.getByRole('link', { name: '配置群聊助手' }).click();
+    await expect(first).toBeChecked();
+    await save.click();
+    await expect(page).toHaveURL(groups);
+    await page.getByLabel('按项目筛选群聊').selectOption('102');
+    await expect(page.getByText(/当前尚无已绑定的飞书群/)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(errors).toEqual([]);
   } finally { await h.stop(); }
 });

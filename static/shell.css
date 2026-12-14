@@ -977,3 +977,66 @@ body.desk main#main-content { max-width:none; padding:0 20px 30px; }
   .desk-settings #workspace .desk-access p { margin:0; }
   .desk-settings #workspace :is(.desk-access,.desk-endpoint) :is(button,.button-link) { min-height:34px; font-size:12px; padding:5px 8px; }
 }
+
+/* The category stays in the sidebar. Tabs switch between independent scopes. */
+.desk #workspace .settings-body .project-content:has(> .connection-tabs) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:14px; align-content:start;
+  container-type:inline-size;
+}
+.desk #workspace .connection-tabs {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0; padding:0;
+  background:transparent; border:0; box-shadow:none; overflow:visible;
+}
+.desk #workspace .connection-tabs a {
+  display:inline-flex; gap:6px; align-items:center; justify-content:center; min-height:34px;
+  font-size:13px; font-weight:500; padding:6px 12px; color:var(--desk-dim);
+  text-decoration:none; border-radius:7px; border:0; background:none; box-shadow:none;
+}
+.desk #workspace .connection-tabs a:hover { color:var(--desk-purple); background:white; }
+.desk #workspace .connection-tabs [aria-current=page] { background:#e6e6f7; color:#443f9b; font-weight:650; }
+.desk #workspace .connection-tabs .connection-chats { color:var(--desk-purple); margin-left:auto; }
+.desk #workspace .connection-tabs .connection-chats svg { width:16px; height:16px; }
+.desk #workspace .connection-tabs ~ :is(.feishu-setup,.side-card) { min-width:0; margin:0; }
+.desk #workspace .connection-tabs ~ .feishu-setup > .side-card { border:1px solid var(--desk-line); border-radius:12px; }
+.desk #workspace .connection-tabs ~ * h2 { font-size:16px; margin:0 0 10px; }
+.desk #workspace .connection-tabs ~ * .muted { font-size:13px; line-height:1.6; color:var(--desk-dim); }
+.desk #workspace .connection-tabs ~ * :is(.button-link,button):not(.gh-tree-toggle) { font-size:13px; min-height:32px; padding:6px 11px; border-radius:7px; }
+.desk #workspace .connection-tabs ~ * :is(.actions,.feishu-row-actions) { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:0; }
+.desk #workspace .connection-tools,.desk .connection-intro { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 0; }
+.desk #workspace .connection-tools :is(input,select) { margin:0; flex:1 1 170px; min-width:0; max-width:100%; height:36px; font-size:13px; }
+.desk .connection-login > .facts { padding-block:14px; border-block:1px solid var(--desk-line); gap:9px 18px; font-size:13px; }
+.desk .connection-intro > div { flex:1 1 200px; }
+.desk .connection-intro p { margin:4px 0 0; }
+.desk #workspace .connection-apps .feishu-binding-row,
+.desk #workspace .feishu-binding-list > .connection-group,
+.desk #workspace .connection-personal .feishu-binding-row {
+  border:0; border-top:1px solid var(--desk-line); padding:16px 0 8px; border-radius:0; box-shadow:none;
+}
+.desk #workspace .feishu-row-main { gap:12px; align-items:center; }
+.desk #workspace .feishu-row-info { gap:5px; flex:1 1 200px; }
+.desk #workspace .feishu-row-main > svg,.desk .connection-intro > svg {
+  width:36px; height:36px; padding:9px; border-radius:10px; background:var(--desk-tint); color:var(--desk-purple); flex:none;
+}
+.desk #workspace .connection-group .feishu-row-actions { max-width:340px; }
+.desk #workspace .connection-group .feishu-row-title { gap:7px; }
+.desk #workspace .connection-group .feishu-binding-badge { font-size:12px; font-weight:500; max-width:100%; overflow-wrap:anywhere; }
+.desk #workspace .connection-details { padding:0; border:none; margin:0; font-size:13px; }
+.desk #workspace .connection-details > summary { display:flex; gap:9px; align-items:center; width:fit-content; cursor:pointer; color:var(--desk-purple); padding:4px 2px; list-style:none; }
+.desk #workspace .connection-details > summary::before,
+.desk #workspace .gh-tree-caret::before {
+  content:''; display:inline-block; border:solid currentColor; border-width:0 1.6px 1.6px 0;
+  width:7px; height:7px; transform:rotate(-45deg); margin-right:2px;
+}
+.desk #workspace .gh-tree-toggle[aria-expanded=true] .gh-tree-caret::before,
+.desk #workspace .connection-details[open] > summary::before { transform:rotate(45deg); margin-bottom:4px; }
+.desk #workspace .gh-tree-toggle { display:inline-grid; place-items:center; border-radius:7px; color:var(--desk-dim); }
+.desk #workspace .connection-facts { margin:8px 0; padding:14px; background:var(--desk-bg); display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 18px; border-radius:8px; }
+.desk #workspace .connection-facts dt { color:var(--desk-dim); }
+.desk #workspace .connection-facts dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+@container (max-width:580px) {
+  .desk #workspace .connection-tabs a { font-size:12px; padding:5px 7px; }
+  .desk #workspace .connection-tabs .connection-chats { margin:0; }
+  .desk #workspace .connection-tabs ~ .feishu-setup > .side-card { padding:14px; }
+  .desk #workspace .connection-tabs ~ * .feishu-binding-layout { grid-template-columns:minmax(0,1fr); }
+  .desk #workspace .connection-tabs ~ * .connection-facts { grid-template-columns:minmax(0,1fr); }
+}

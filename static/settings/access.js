@@ -111,7 +111,16 @@ function loginAccessCard(login) {
   const linkedLabel = linked
     ? `${linked.name}${linked.app_slug ? `（${linked.app_slug}）` : ''} · App ID ${linked.app_id}${linked.credentials_configured === false ? '（凭据已撤销）' : ''}`
     : null;
-  section.append(facts([
+  section.classList.add('connection-login');
+  const intro = element('div', '', 'connection-intro');
+  const status = element('div');
+  status.append(element('strong', login.enabled ? '已启用 GitHub 登录' : '仅限本地账号登录'),
+    note('登录方式只用于验证用户身份。机器人能访问哪些仓库，请在「仓库接入」中管理。'));
+  const configure = settingsLink('#/settings/onboarding/2', '配置登录方式');
+  configure.className = 'button-link btn-primary';
+  if (typeof consoleIcon === 'function') intro.append(consoleIcon('user'));
+  intro.append(status, configure);
+  section.append(intro, facts([
     ['登录状态', login.enabled ? '已启用：用户可以用 GitHub 账号登录' : '未启用：只能用本地账号登录'],
     ['认证方式', modeLabel],
     ...(linkedLabel ? [['关联 GitHub App', linkedLabel]] : []),
@@ -131,10 +140,6 @@ function loginAccessCard(login) {
     section.append(note('当前登录仍使用历史遗留的 GitHub App 凭据（未关联到控制台已登记的工作 GitHub App 账号）；请到系统初始化第 3 步重新关联现有工作 GitHub App，或切换为独立 OAuth App。'));
   }
   section.append(note('切换认证方式、更换 GitHub App 或更换 Client ID 后，现有 GitHub 会话将失效，需重新登录；不影响「GitHub 连接」中的仓库 App 与安装。'));
-  // Read-only on purpose: the wizard owns the editor, this page only states what is in force and what changing it means.
-  const onlyRead = element('p', '这里只显示当前生效的登录配置，不在这里修改；切换认证方式或改凭据请到 ', 'muted');
-  onlyRead.append(settingsLink('#/settings/onboarding/2', '系统初始化第 3 步（GitHub 登录）'), '。');
-  section.append(onlyRead);
   return section;
 }
 
@@ -186,7 +191,7 @@ function deskAccessRows(view, strip, external, address) {
   const login = view.onboarding.github_login;
   const mode = !login || login.source === 'empty' ? '未配置' : login.application_type === 'github_app' ? '共享工作 App' : '独立 OAuth App';
   add(execution, 'book', 'GitHub 登录', () => login?.callback_url, {
-    badge: '只读', prefix: mode + ' · ', copy: '复制回调', editor: loginAccessCard(login), action: '详情', link: ['#/settings/onboarding/2', '登录设置']
+    badge: '只读', prefix: mode + ' · ', copy: '复制回调', link: ['#/settings/github?tab=login', '登录设置']
   });
   add(execution, 'terminal', '外部执行兑换地址', () => address.token_audience, { editor: external, copy: '复制' });
   add(checks, 'check', 'GitHub App 与 Webhook', () => '查看已安装的组织、仓库范围与事件订阅。', { link: ['#/settings/github', '检查连接'] });

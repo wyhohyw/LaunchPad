@@ -82,7 +82,7 @@ function bindingStateBadgeClass(state) {
 }
 
 // Standalone group binding configuration view (#/identity/feishu/groups/new or #/identity/feishu/groups/<chat-id>).
-function buildGroupBindingEditor(data, { targetChatId = null, project = null, onClose = () => { location.hash = '#/identity/feishu'; } } = {}) {
+function buildGroupBindingEditor(data, { targetChatId = null, project = null, returnTo = '', onClose = () => { location.hash = '#/identity/feishu'; } } = {}) {
   const section = element('section', '', 'side-card feishu-group-editor-card');
   section.id = 'feishu-group-editor';
   const form = element('form', '', 'project-form');
@@ -91,8 +91,8 @@ function buildGroupBindingEditor(data, { targetChatId = null, project = null, on
   const titleWrap = element('div', '', 'feishu-detail-title');
   const editorTitle = element('h2', '创建群绑定');
   titleWrap.append(editorTitle);
-  const backHref = project ? feishuProjectAddress(project.id) : '#/identity/feishu';
-  head.append(titleWrap, channelLink(backHref, project ? '← 返回项目群聊' : '← 返回飞书绑定', 'button-link quiet'));
+  const backHref = returnTo || (project ? feishuProjectAddress(project.id) : '#/identity/feishu');
+  head.append(titleWrap, channelLink(backHref, project || returnTo ? '← 返回项目群聊' : '← 返回飞书绑定', 'button-link quiet'));
   section.append(head,
     note('第一个配置的维护人成为该群助手负责人（需已绑定个人飞书、在该群中，并对所选仓库或组织有配置权限）；之后负责人、所属组织管理员和超级管理员均可在此修改仓库范围、权限、模型与提示词。'));
 
@@ -725,7 +725,7 @@ function buildGroupBindingEditor(data, { targetChatId = null, project = null, on
 }
 
 // Scannable group bindings list for #/identity/feishu (active/paused first, disabled folded).
-function buildGroupBindingsList(data, project = null) {
+function buildGroupBindingsList(data, project = null, returnTo = '') {
   const root = element('div');
   const activeOrPaused = data.bindings.filter(b => b.state !== 'disabled');
   const disabledBindings = data.bindings.filter(b => b.state === 'disabled');
@@ -760,19 +760,23 @@ function buildGroupBindingsList(data, project = null) {
         : `已开启（当前无可用主机${b.ssh_unavailable_count ? `，${b.ssh_unavailable_count} 台已失效` : ''}）`)
       : '';
     const ownerLine = `发言范围：${participationLabel} · 负责人：${b.owner || '账户已删除'}${b.configured_by && b.configured_by !== b.owner ? '（最近修改：' + b.configured_by + '）' : ''}`;
-    const promptPreview = b.prompt ? (b.prompt.length > 80 ? b.prompt.slice(0, 80) + '…' : b.prompt) : '';
     const profileDetails = element('details', '', 'feishu-chat-profile-fold');
     profileDetails.append(element('summary', '群与应用信息'), channelProfileDetails(b.chat, () => { groupName.textContent = channelChatName(b.chat); }));
 
+    const details = element('details', '', 'connection-details');
+    details.append(element('summary', '权限、提示词与用量'));
+    const fields = element('dl', '', 'connection-facts');
+    const add = (name, value) => fields.append(element('dt', name), element('dd', value));
+    add('权限', permSummary);
+    if (sshSummary) add('SSH 远程主机', sshSummary);
+    add('提示词', b.prompt || '未单独配置');
+    if (b.usage && typeof serviceUsageText === 'function') add('累计用量', serviceUsageText(b.usage));
+    else add('累计用量', '暂无用量记录');
+    details.append(fields, profileDetails);
     info.append(
       titleWrap,
       note('项目范围：' + scopeText + (b.scope.organization && b.enabled ? `（可达 ${b.reachable.length} 个仓库）` : '')),
-      note('权限：' + permSummary),
-      ...(sshSummary ? [note('SSH 远程主机：' + sshSummary)] : []),
-      ...(promptPreview ? [note('提示词：' + promptPreview)] : []),
-      ...(b.usage?.requests && typeof serviceUsageText === 'function' ? [note('累计用量：' + serviceUsageText(b.usage))] : []),
       note(ownerLine),
-      profileDetails,
       ...(b.paused.length ? [note('暂停的仓库（配置人权限已变化）：' + b.paused.join('、'))] : []),
       ...(b.model_gaps?.length ? [note('所选模型没有授权给：' + b.model_gaps.join('、') + '。本群暂停回答，请点击「配置群聊助手」换一个对范围内每个项目都可用的模型或调整范围。')] : []),
       ...(b.migrated ? [note('由旧群员工自动迁移。')] : []),
@@ -783,14 +787,17 @@ function buildGroupBindingsList(data, project = null) {
     const transferDrawer = element('div', '', 'feishu-row-drawer'); transferDrawer.hidden = true;
 
     if (canViewChat) actions.append(channelLink('#/conversations/' + b.chat_id, '查看聊天记录', 'button-link quiet'));
-    if (b.can_manage) actions.append(channelLink(project ? feishuProjectAddress(project.id, b.chat_id) : '#/identity/feishu/groups/' + b.chat_id, b.enabled ? '配置群聊助手' : '重新启用并配置', 'button-link quiet'));
+    const editLink = returnTo ? returnTo + '&group=' + encodeURIComponent(b.chat_id)
+      : project ? feishuProjectAddress(project.id, b.chat_id) : '#/identity/feishu/groups/' + b.chat_id;
+    if (b.can_manage) actions.append(channelLink(editLink, b.enabled ? '配置群聊助手' : '重新启用并配置', 'button-link quiet'));
     if (b.enabled && b.can_manage) actions.append(channelLink(`#/conversations/${b.chat_id}?section=schedules`, '定时任务', 'button-link quiet'));
+    const management = returnTo ? element('div', '', 'actions') : actions;
     if (b.can_transfer) {
       transferDrawer.append(channelOwnerTransfer(b));
-      actions.append(button('转交负责人', () => { transferDrawer.hidden = !transferDrawer.hidden; }, 'quiet'));
+      management.append(button('转交负责人', () => { transferDrawer.hidden = !transferDrawer.hidden; }, 'quiet'));
     }
     if (b.enabled && b.can_manage) {
-      actions.append(button('停用群聊助手', async () => {
+      management.append(button('停用群聊助手', async () => {
         const confirmed = await askConfirm({
           title: '停用群聊助手',
           body: [`停用「${channelChatName(b.chat)}」的群聊助手后，本群将不再响应机器人消息，本群定时任务也会暂停；已保存的历史记录保留，随时可重新启用。`],
@@ -802,8 +809,13 @@ function buildGroupBindingsList(data, project = null) {
       }, 'quiet destructive'));
     }
 
-    mainRow.append(info, actions);
-    row.append(mainRow, transferDrawer);
+    if (returnTo && management.childElementCount) {
+      details.firstElementChild.textContent = '权限、提示词、用量与管理';
+      details.append(management);
+    }
+    mainRow.append(consoleIcon('message'), info, actions);
+    row.classList.add('connection-group');
+    row.append(mainRow, details, transferDrawer);
     return row;
   };
 

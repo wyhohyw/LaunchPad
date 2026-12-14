@@ -1192,7 +1192,7 @@ function githubConnectionsCard(view, reloadAll) {
   return { section, render, setBanner };
 }
 
-async function renderGithubConnectionsPage(request) {
+async function renderGithubConnectionsPage(request, subtab = null) {
   let onboarding, topology, limits;
   const loadData = async () => {
     const [onb, conn, lim] = await Promise.all([
@@ -1206,7 +1206,7 @@ async function renderGithubConnectionsPage(request) {
         ]);
         return fallbackGithubConnectionsTopology(accRes.accounts || [], archRes.installations || []);
       }),
-      api('/api/github/rate-limits').catch(() => null),
+      subtab === 'limits' ? api('/api/github/rate-limits').catch(() => null) : null,
     ]);
     return { onboarding: onb, topology: conn, limits: lim };
   };
@@ -1223,10 +1223,15 @@ async function renderGithubConnectionsPage(request) {
     accounts = view.accounts;
   }
 
-  let connectionsWidget = null;
-  let onboardingCard = null;
-  let pacingCard = null;
-  let rateLimitsCard = null;
+  if (subtab === 'app') {
+    return [liveCard(t('settings.github.onboarding_app_title'), redraw => appBody(view, redraw), 'h2').section];
+  }
+  if (subtab === 'limits') {
+    let rates;
+    const pacing = liveCard(t('settings.github.pacing_title'), redraw => pacingStatusBody(view, redraw, () => rates?.redraw('')), 'h2');
+    rates = liveCard(t('settings.github.rate_limits_title'), redraw => rateLimitBody(view, redraw, () => pacing.redraw('')), 'h2');
+    return [pacing.section, rates.section];
+  }
 
   const reloadAll = async (noticeText = '', failed = false) => {
     const fresh = await loadData();
@@ -1238,22 +1243,7 @@ async function renderGithubConnectionsPage(request) {
     if (typeof accounts !== 'undefined') accounts = view.accounts;
     connectionsWidget.render();
     if (noticeText) connectionsWidget.setBanner(noticeText, failed);
-    onboardingCard.redraw('');
-    pacingCard.redraw('');
-    rateLimitsCard.redraw('');
   };
-
-  connectionsWidget = githubConnectionsCard(view, reloadAll);
-  onboardingCard = liveCard(t('settings.github.onboarding_app_title'), redraw => appBody(view, msg => {
-    redraw(msg);
-    connectionsWidget.render();
-  }), 'h2');
-  pacingCard = liveCard(t('settings.github.pacing_title'), redraw => pacingStatusBody(view, redraw, () => {
-    if (rateLimitsCard) rateLimitsCard.redraw('');
-  }), 'h2');
-  rateLimitsCard = liveCard(t('settings.github.rate_limits_title'), redraw => rateLimitBody(view, redraw, () => {
-    if (pacingCard) pacingCard.redraw('');
-  }), 'h2');
-
-  return [connectionsWidget.section, onboardingCard.section, pacingCard.section, rateLimitsCard.section];
+  const connectionsWidget = githubConnectionsCard(view, reloadAll);
+  return [connectionsWidget.section];
 }

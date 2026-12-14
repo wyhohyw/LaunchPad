@@ -134,8 +134,12 @@ test.describe('console-addresses', () => {
       await expect(nav.getByRole('link')).toHaveText(['公网与外部接入', 'GitHub 连接', '飞书连接', '模型与管理助手', '虚拟电脑与工具', '计算节点与 SSH 主机', '项目与用户', '系统运维']);
       for (const [caption, key, tabTestId, expectedHash, shown] of [
         ['公网与外部接入', 'access', null, '#/settings/access', ['公网入口', '身份与外部执行', '关联检查']],
-        ['GitHub 连接', 'github', null, '#/settings/github', ['机器人与组织仓库', '系统初始化使用的 GitHub App', '平台排队限流状态', 'GitHub 请求额度']],
-        ['飞书连接', 'feishu', null, '#/settings/feishu', ['飞书应用连接', '项目群聊']],
+        ['GitHub 连接', 'github', null, '#/settings/github', ['机器人与组织仓库']],
+        ['GitHub 连接', 'github', 'settings-tab-github-app', '#/settings/github?tab=app', ['系统初始化使用的 GitHub App']],
+        ['GitHub 连接', 'github', 'settings-tab-github-login', '#/settings/github?tab=login', ['GitHub 登录（只读）']],
+        ['GitHub 连接', 'github', 'settings-tab-github-limits', '#/settings/github?tab=limits', ['平台排队限流状态', 'GitHub 请求额度']],
+        ['飞书连接', 'feishu', null, '#/settings/feishu', ['飞书应用连接']],
+        ['飞书连接', 'feishu', 'settings-tab-feishu-groups', '#/settings/feishu?tab=groups', ['飞书群聊助手']],
         ['模型与管理助手', 'models', null, '#/settings/models', ['默认共享模型', '部署共享模型']],
         ['模型与管理助手', 'models', 'settings-tab-models-memory', '#/settings/models?tab=memory', ['夜间自动记忆整理', '全平台最近整理记录']],
         ['虚拟电脑与工具', 'computers', null, '#/settings/computers', ['同时运行的任务', '项目工具卷默认配额', '默认资源', '当前运行版本']],

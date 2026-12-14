@@ -173,7 +173,7 @@ function syncDesk(repo, project, platform, personal) {
     ['project','folder',id ? 'overview' : 'projects'], ['repo','pulse','overview?view=reports'],
     ['tasks','board','overview/tasks?layout=board'], ['roles','users','overview/roles'],
     ['assistant','chat','management'], ['auto','calendar','schedules'],
-    ['settings','gear',id ? 'basic' : me.role === 'super_admin' ? 'settings/access' : 'identity']
+    ['settings','gear',platform ? 'settings/access' : id ? 'basic' : me.role === 'super_admin' ? 'settings/access' : 'identity']
   ];
   if (mobile) {
     routes.splice(3,0,['inbox','inbox','inbox']);
@@ -259,7 +259,7 @@ function syncDesk(repo, project, platform, personal) {
   fold.append(consoleIcon('board'));
   fold.title = deskText('展开或收起导航','Toggle navigation'); fold.setAttribute('aria-label',fold.title);
   const scope = button('', () => openScopePicker(scope), 'quiet desk-scope');
-  scope.append(consoleIcon('folder'), element('span', repo ? scopeRepository(repo) : deskText('工作空间','Workspace')),element('small','⌄'));
+  scope.append(consoleIcon('folder'), element('span', repo && !platform ? scopeRepository(repo) : deskText('工作空间','Workspace')),element('small','⌄'));
   scope.title = t('nav.switch_project');
   const caption = selected || links.find(link => link.active)?.label || (project ? projectSectionCaption(part) : platform ? t('nav.settings') : personal ? t('nav.preferences') : labels[mod]);
   bar.replaceChildren(fold,scope,element('span','/'));

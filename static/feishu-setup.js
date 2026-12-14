@@ -174,10 +174,11 @@ async function confirmDeleteFeishuConnector(c, onDeleted) {
 function renderFeishuList(panel, data, request) {
   const overview = settingsCard('飞书应用连接'), setupLinks = element('div', '', 'actions');
   if (data.platform || data.organizations.length) setupLinks.append(channelLink(feishuWizardAddress('new', 0), '新增飞书应用连接', 'button-link'));
-  setupLinks.append(channelLink('#/identity/feishu', '管理个人与群绑定', 'button-link quiet'));
+  if (!data.platform) setupLinks.append(channelLink('#/identity/feishu', '管理个人与群绑定', 'button-link quiet'));
   if (data.platform) setupLinks.append(channelLink('#/settings/models?tab=assistant', '配置管理助手', 'button-link quiet'));
+  overview.classList.add('connection-apps');
   overview.append(note(data.platform
-    ? '超级管理员可以连接全平台共用的应用，也可以为某个组织连接应用。组织管理员和组织内仓库的管理员可以在「个人设置 → 组织飞书应用」为本组织连接企业自建应用。每位用户在「个人设置 → 飞书绑定」中绑定本人身份或配置飞书群的仓库与权限。'
+    ? '应用可供全平台或指定组织使用。请在「项目群聊」设置仓库和权限，在「我的飞书」绑定个人账号。'
     : '你可以为下列组织连接企业自建的飞书应用（SDK 长连接）。组织的应用只有该组织内有授权的人能看到和绑定；它所在的群只能选择本组织的仓库，经它绑定的飞书身份也只能使用本组织内的权限。应用由创建人、组织管理员和超级管理员管理。'),
   ...(data.platform || data.organizations.length ? [] : [note('你当前不能为任何组织新增应用，只能管理下方已有的应用。')]),
   setupLinks);
@@ -231,7 +232,7 @@ function renderFeishuList(panel, data, request) {
       });
     }, 'quiet destructive');
     actions.append(channelLink(feishuDetailAddress(c.id), '管理', 'button-link'), toggle, remove);
-    main.append(info, actions);
+    main.append(consoleIcon('message'), info, actions);
     row.append(main);
     list.append(row);
   }
@@ -673,43 +674,64 @@ async function renderFeishuWizard(panel, data, id, step, request) {
   body.append(doneActions);
 }
 
+// Project selection filters only the bindings returned for this viewer. Editing a shared
+// group still goes through the scoped editor with its original permission checks.
 async function renderFeishuProjectIndex(panel, request) {
-  const section = settingsCard('项目群聊');
-  const body = element('div', '', 'feishu-binding-list');
-  const filter = input('feishu_project_search', '', { type: 'search', placeholder: '按仓库名称筛选' });
-  filter.setAttribute('aria-label', '筛选飞书项目');
-  filter.hidden = true;
-  section.append(filter, body);
-  panel.append(section);
-  const live = () => request === renderVersion && panel.contains(section);
-  const load = async () => {
-    body.replaceChildren(note('正在读取项目群聊…'));
-    try {
-      const data = await api('/api/channels/service-bindings');
-      if (!live()) return;
-      const projects = data.projects.map(project => {
-        const groups = data.bindings.filter(b => b.enabled && feishuCoversProject(b, project));
-        return { project, count: groups.length };
-      });
-      filter.hidden = projects.length <= 6;
-      const show = () => {
-        const q = filter.value.trim().toLowerCase();
-        const rows = projects.filter(({ project }) => project.full_name.toLowerCase().includes(q)).map(({ project, count }) => {
-          const row = element('div', '', 'feishu-row-main');
-          const info = element('div', '', 'feishu-row-info');
-          info.append(element('strong', project.full_name), note(count ? count + ' 个已启用的群绑定' : '暂无启用的群绑定'));
-          row.append(info, channelLink(feishuProjectAddress(project.id), '管理项目群', 'button-link quiet'));
-          return row;
-        });
-        body.replaceChildren(...(rows.length ? rows : [note(q ? '没有匹配的项目。' : '暂无可配置的项目。')]));
-      };
-      filter.oninput = show;
-      show();
-    } catch (err) {
-      if (live()) body.replaceChildren(consoleState('无法读取项目群聊', readErrorText(err), { tone: 'error', retry: load }));
+  const data = await api('/api/channels/service-bindings');
+  if (request !== renderVersion) return;
+  const section = settingsCard('飞书群聊助手');
+  const controls = element('div', '', 'connection-tools');
+  const picker = element('select');
+  picker.setAttribute('aria-label', '按项目筛选群聊');
+  picker.add(new Option('全部项目', ''));
+  for (const project of data.projects) {
+    const count = data.bindings.filter(b => b.enabled && feishuCoversProject(b, project)).length;
+    picker.add(new Option(project.full_name + ' · ' + count, project.id));
+  }
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const project = data.projects.find(p => String(p.id) === params.get('project'));
+  const returnTo = '#/settings/feishu?tab=groups' + (project ? '&project=' + encodeURIComponent(project.id) : '');
+  if (params.has('project') && !project) {
+    panel.append(consoleState('项目不可用', '该项目不存在或你没有项目配置权限。'),
+      channelLink(returnTo, '查看全部项目', 'button-link quiet'));
+    return;
+  }
+  const scoped = data.bindings.filter(b => !project || feishuCoversProject(b, project));
+  if (params.has('group')) {
+    const id = params.get('group');
+    if (id !== 'new' && !scoped.some(b => b.chat_id === id && b.can_manage)) {
+      panel.append(consoleState('无法打开群绑定', '该群不在当前范围内或你没有管理权限。'),
+        channelLink(returnTo, '返回项目群聊', 'button-link quiet'));
+      return;
     }
+    await renderFeishuGroupEditorView(panel, () => request === renderVersion, id === 'new' ? null : id, data, project, returnTo);
+    return;
+  }
+  if (project) picker.value = project.id;
+  picker.onchange = () => {
+    location.hash = '#/settings/feishu?tab=groups' + (picker.value ? '&project=' + encodeURIComponent(picker.value) : '');
   };
-  await load();
+  const search = input('feishu_group_search', '', { type: 'search', placeholder: '搜索群名或项目' });
+  search.setAttribute('aria-label', '搜索群名或项目');
+  const actions = element('div', '', 'actions');
+  const create = returnTo + '&group=new';
+  if (project) actions.append(channelLink(feishuProjectAddress(project.id), '管理项目群', 'button-link quiet'));
+  actions.append(channelLink(create, '创建群绑定', 'button-link btn-primary'));
+  controls.append(picker, search, actions);
+  const body = element('div'), caption = note('');
+  const draw = () => {
+    const query = search.value.trim().toLowerCase();
+    const bindings = scoped.filter(b => !query || [channelChatName(b.chat), b.scope.organization?.name,
+      ...(b.scope.repositories || []).map(repo => repo.full_name)].join(' ').toLowerCase().includes(query));
+    caption.textContent = (project ? project.full_name : '全部项目') + ' · ' + bindings.length + ' 个群绑定' +
+      (project ? '。修改共享群会影响其授权范围内的所有项目。' : '。选择项目后，新绑定会预选该仓库。');
+    body.replaceChildren(query && !bindings.length ? note('没有匹配的群聊，试试其他群名或项目。')
+      : buildGroupBindingsList({ ...data, bindings, legacy_employees: project || query ? [] : data.legacy_employees }, project, returnTo));
+  };
+  search.oninput = draw;
+  section.append(controls, caption, body);
+  panel.append(section);
+  draw();
 }
 
 async function renderFeishuSetup(panel, request) {
@@ -743,5 +765,4 @@ async function renderFeishuSetup(panel, request) {
 
   // 3. Default: clean connector list page.
   renderFeishuList(panel, data, request);
-  if (base === '#/settings/feishu') void renderFeishuProjectIndex(panel, request);
 }

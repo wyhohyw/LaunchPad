@@ -6,7 +6,11 @@ const settingsCards = {
   async github(request, id, subtab) {
     if (id && subtab === 'installations') return installationDetail(request, id);
     if (id && subtab === 'accounts') return accountDetail(request, id);
-    return renderGithubConnectionsPage(request);
+    if (subtab === 'login') {
+      const { github_login } = await api('/api/onboarding');
+      return [loginAccessCard(github_login)];
+    }
+    return renderGithubConnectionsPage(request, subtab);
   },
   async computers(request, _id, subtab) {
     if (subtab === 'assistant') return settingsCards['assistant-computers'](request);
@@ -267,8 +271,13 @@ const settingsCards = {
     }
     return cards;
   },
-  async feishu(request) {
-    const panel = element('div', '', 'feishu-setup'); await renderFeishuSetup(panel, request); return [panel];
+  async feishu(request, _id, subtab) {
+    const panel = element('div', '', 'feishu-setup');
+    const current = () => request === renderVersion;
+    if (subtab === 'mine') await renderFeishuBindingsPage(panel, current, true);
+    else if (subtab === 'groups') await renderFeishuProjectIndex(panel, request);
+    else await renderFeishuSetup(panel, request);
+    return [panel];
   },
   async onboarding(request) {
     const strip = element('div', '', 'settings-action-strip');

@@ -277,6 +277,7 @@ test.describe('github-rate-limits', () => {
       await page.goto(h.admin + '/#/settings/accounts'); await page.getByLabel('用户名', { exact: true }).fill('administrator');
       await page.getByLabel('密码', { exact: true }).fill(password); await page.getByRole('button', { name: '登录', exact: true }).click();
 
+      await page.getByTestId('settings-tab-github-limits').click();
       // 1. Platform pacing & queue status card (numeric KPIs, 60-minute SVG timeline chart, and per-bucket water-level meters).
       const pacingCard = page.locator('.side-card').filter({ has: page.getByRole('heading', { name: '平台排队限流状态' }) });
       await expect(pacingCard).toBeVisible();

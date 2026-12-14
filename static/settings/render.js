@@ -18,8 +18,17 @@ async function renderSettings(request) {
     }
   }
   const isProjectsList = section === 'projects' && (!address.id || /^(list|hidden)\.\d+$/.test(address.id));
-  const showSubtabs = Object.hasOwn(settingsSubTabDefs, section) && (!address.id || isProjectsList);
+  const showSubtabs = (section !== 'feishu' || address.subtab) && Object.hasOwn(settingsSubTabDefs, section) && (!address.id || isProjectsList);
   const subtabs = showSubtabs ? settingsSubTabs(section, address.subtab) : null;
+  if (subtabs && (section === 'feishu' || section === 'github')) {
+    subtabs.classList.add('connection-tabs');
+    if (section === 'feishu') {
+      const chats = settingsLink('#/conversations', '查看全部飞书会话');
+      chats.prepend(consoleIcon('messages'));
+      chats.className = 'connection-chats';
+      subtabs.append(chats);
+    }
+  }
   // The categories are drawn at once; the chosen category's cards follow when their data arrives.
   $('count').textContent = '';
   content.append(...(subtabs ? [subtabs] : []), element('p', '正在加载…', 'muted'));
