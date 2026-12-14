@@ -9,6 +9,8 @@ const MANIFEST = /^\/\*\* @console-modules\n((?: \* [a-z0-9][a-z0-9./_-]*\.js\n)
 
 /** Module paths relative to the manifest's directory, or null when `source` is an ordinary script. */
 export function consoleModulePaths(source: string): string[] | null {
+  // Git for Windows may check out the manifest with CRLF line endings.
+  if (source.startsWith('/** @console-modules\r\n')) source = source.replaceAll('\r\n', '\n');
   if (!source.startsWith('/** @console-modules\n')) return null;
   const match = MANIFEST.exec(source);
   const body = match?.[1];

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { consoleModulePaths, readConsoleScriptSync } from '../../../../dist/console/modules.js';
 
 test('a console manifest concatenates its modules in order', () => {
-  assert.equal(readConsoleScriptSync('test/fixtures/console-modules/entry.js'), 'var left = 1;\nvar right = 2;\n');
+  const parts = ['a.js', 'b.js'].map(file => readFileSync('test/fixtures/console-modules/parts/' + file, 'utf8'));
+  assert.equal(readConsoleScriptSync('test/fixtures/console-modules/entry.js'), parts.join(''));
 });
 
 test('a script that is not a manifest is left unchanged', () => {
@@ -19,6 +20,12 @@ test('a manifest with a path outside its directory is refused', () => {
 
 test('a manifest that does not match the grammar is refused', () => {
   assert.throws(() => consoleModulePaths('/** @console-modules\n * Not a path\n */\n'), /malformed/);
+});
+
+test('Windows line endings preserve module order and strict manifest validation', () => {
+  const manifest = '/** @console-modules\r\n * app/state.js\r\n * app/api.js\r\n */\r\n';
+  assert.deepEqual(consoleModulePaths(manifest), ['app/state.js', 'app/api.js']);
+  assert.throws(() => consoleModulePaths(manifest.replace('app/api.js', 'Not a path')), /malformed/);
 });
 
 // The split keeps the original source order. These names are far apart in each page, so a module
