@@ -128,13 +128,21 @@ function projectAccountCard() {
 function membersSection() {
   const target = current, id = String(target.id);
   const rawTab = projectQueryParams().get('tab') || '';
-  const activeTab = ['account', 'board', 'external'].includes(rawTab) ? rawTab : 'members';
+  const activeTab = ['account', 'board', 'external', 'feishu'].includes(rawTab) ? rawTab : 'members';
   const tabs = projectSubTabs('成员与集成页签', [
     { key: 'members', label: '成员', href: `#/projects/${id}/members`, testId: 'members-tab-members' },
+    { key: 'feishu', label: '飞书群聊', href: feishuProjectAddress(id), testId: 'members-tab-feishu' },
     { key: 'account', label: '处理账号', href: `#/projects/${id}/members?tab=account`, testId: 'members-tab-account' },
     { key: 'board', label: '公开看板', href: `#/projects/${id}/members?tab=board`, testId: 'members-tab-board' },
     { key: 'external', label: '外部执行', href: `#/projects/${id}/members?tab=external`, testId: 'members-tab-external' },
   ], activeTab);
+  if (activeTab === 'feishu') {
+    const panel = element('div', '', 'project-feishu');
+    const address = location.hash;
+    const live = () => current === target && location.hash === address && panel.isConnected;
+    void renderProjectFeishu(panel, live, id, projectQueryParams().get('group'));
+    return [tabs, panel];
+  }
   if (activeTab === 'account') return [tabs, projectAccountCard()];
   if (activeTab === 'board') return [tabs, ...projectBoardSection({ showVisibilityToggle: true })];
   if (activeTab === 'external') return [tabs, ...externalSection()];

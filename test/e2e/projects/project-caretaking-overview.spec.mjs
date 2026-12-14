@@ -180,6 +180,15 @@ test('repository overview renders 6-dim SVG radar with unknown axis, supports go
     await expect(radar.locator('[data-radar-dimension="ci_delivery"][data-radar-unknown="1"]')).toHaveCount(1);
     await expect(overviewRoot.locator('[data-dimension-card="ci_delivery"]')).toContainText('未知');
     await expect(page.getByTestId('caretaking-health-trend')).toBeVisible();
+    await expect(overviewRoot.locator('.health-radar-plot button[data-dimension-card]')).toHaveCount(6);
+    await expect(overviewRoot.locator('.overview-dim-grid')).toHaveCount(0);
+    const checkChartAlignment = async () => {
+      const bottoms = await overviewRoot.locator('.health-radar-card, .health-trend-card')
+        .evaluateAll(cards => cards.map(card => card.getBoundingClientRect().bottom));
+      expect(bottoms).toHaveLength(2);
+      expect(Math.abs(bottoms[0] - bottoms[1])).toBeLessThan(1);
+    };
+    await checkChartAlignment();
     // Strict CSP: zero inline style attributes anywhere in .workspace-overview
     expect(await page.locator('.workspace-overview').evaluate(el => el.querySelectorAll('[style]').length)).toBe(0);
 
@@ -190,7 +199,23 @@ test('repository overview renders 6-dim SVG radar with unknown axis, supports go
     await expect(findingsCard.locator('[data-finding-fingerprint]')).toHaveCount(1);
     await expect(findingsCard).toContainText('热点调度文件缺少边界单测');
     await expect(page.getByTestId('caretaking-selected-dimension-detail')).toBeVisible();
+    const trendTitle = overviewRoot.locator('.health-trend-card h3');
+    await expect(trendTitle).toHaveText('测试完备度趋势');
+    await checkChartAlignment();
     await page.getByTestId('caretaking-clear-dim-filter').click();
+    await expect(trendTitle).toHaveText('历史健康趋势');
+
+    await radar.locator('[data-radar-dimension="docs"]').click();
+    await expect(overviewRoot.locator('.health-trend-score')).toHaveText(['80', '84']);
+    await expect(overviewRoot.locator('.health-trend-target')).toHaveText('目标 80');
+    await expect(page.getByTestId('caretaking-selected-dimension-detail')).toContainText('同步更新了功能与设计文档');
+    const unknownAxis = overviewRoot.locator('[data-dimension-card="ci_delivery"]');
+    await unknownAxis.press('Enter');
+    await expect(unknownAxis).toBeFocused();
+    await expect(overviewRoot.locator('.health-trend-empty')).toContainText('暂无评分');
+    await unknownAxis.press('Space');
+    await expect(trendTitle).toHaveText('历史健康趋势');
+    await expect(overviewRoot.locator('.health-trend-score')).toHaveText(['78', '81']);
     await expect(findingsCard.locator('[data-finding-fingerprint]')).toHaveCount(2);
 
     // 2b. Finding "与助手聊一聊": defaults to creating a dedicated NEW conversation per finding (never clobbering
@@ -425,6 +450,7 @@ test('repository overview renders 6-dim SVG radar with unknown axis, supports go
     await expect(page.getByTestId('caretaking-settings-toggle')).toHaveCount(0);
     await expect(page.getByTestId('caretaking-new-goal-btn')).toHaveCount(0);
     await expect(page.locator('[data-action="goal-create-issue"]')).toHaveCount(0);
+    await expect(page.locator('[data-action="goal-new-task"]')).toHaveCount(0);
 
     await page.getByRole('region', { name: '公开看板', exact: true })
       .getByRole('link', { name: '查看看板设置', exact: true }).click();

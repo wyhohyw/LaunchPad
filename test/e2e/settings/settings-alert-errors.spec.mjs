@@ -49,6 +49,7 @@ test('#879 设置页三张保存表单：失败用 alert 播报，成功回到 s
 
     // 2. 外部执行兑换地址 — a service failure keeps the service's own code, again through readErrorText.
     await page.goto(h.admin + '/#/settings/external');
+    await page.locator('.desk-endpoint').filter({ hasText: '外部执行兑换地址' }).getByRole('button', { name: '修改' }).click();
     const external = page.locator('form').filter({ has: page.getByRole('button', { name: '保存兑换地址', exact: true }) });
     await expect(external).toBeVisible();
     await external.getByLabel('兑换地址').fill('https://receiver.invalid/external/token');
@@ -82,6 +83,7 @@ test('#879 设置页三张保存表单：失败用 alert 播报，成功回到 s
     // Narrow screen: the roles are viewport-independent, but a region whose role changed must not start overflowing.
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto(h.admin + '/#/settings/external');
+    await page.locator('.desk-endpoint').filter({ hasText: '外部执行兑换地址' }).getByRole('button', { name: '修改' }).click();
     await expect(external).toBeVisible();
     expect((await reading(external)).role).toBe('status');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -352,9 +352,59 @@ async function renderFeishuBindingsPage(panel, current) {
   void loadGroups();
 }
 
-async function renderFeishuGroupEditorView(panel, current, targetChatId, preloaded = null) {
-  const back = channelLink('#/identity/feishu', '← 返回飞书绑定', 'button-link quiet');
-  const retry = () => renderFeishuGroupEditorView(panel, current, targetChatId);
+function feishuProjectAddress(id, group = '') {
+  return '#/projects/' + encodeURIComponent(id) + '/members?tab=feishu' + (group ? '&group=' + encodeURIComponent(group) : '');
+}
+
+function feishuCoversProject(binding, project) {
+  const { organization, repositories } = binding.scope;
+  return organization ? organization.id === project.organization : repositories.some(r => r.id === project.id);
+}
+
+// The project view uses exactly the binding, chat and model permissions of the personal editor.
+async function renderProjectFeishu(panel, live, id, group) {
+  const retry = () => renderProjectFeishu(panel, live, id, group);
+  panel.replaceChildren(consoleState('正在读取项目群聊', '正在核对群绑定与项目范围。'));
+  try {
+    const data = await api('/api/channels/service-bindings');
+    if (!live()) return;
+    const project = data.projects.find(p => p.id === id);
+    const identity = channelLink('#/identity/feishu', '个人身份与群聊', 'button-link quiet');
+    if (!project) {
+      panel.replaceChildren(consoleState('当前项目不可配置', '需要项目配置权限才能从这里管理群聊。'), identity);
+      return;
+    }
+    const bindings = data.bindings.filter(b => feishuCoversProject(b, project));
+    if (group) {
+      const target = group === 'new' ? null : group;
+      if (target && !bindings.some(b => b.chat_id === target && b.can_manage)) {
+        panel.replaceChildren(consoleState('无法打开群绑定', '该群未覆盖此项目，或你没有管理权限。'),
+          channelLink(feishuProjectAddress(id), '返回项目群聊', 'button-link quiet'));
+        return;
+      }
+      await renderFeishuGroupEditorView(panel, live, target, data, project);
+      return;
+    }
+    const section = element('section', '', 'side-card');
+    const head = element('div', '', 'feishu-section-head');
+    head.append(element('h2', '项目飞书群'), channelLink(feishuProjectAddress(id, 'new'), '创建群绑定', 'button-link btn-primary'));
+    section.append(head, note(project.full_name + ' · 仅显示覆盖当前仓库的群。修改或停用共享群会影响其授权范围内的所有项目。'),
+      buildGroupBindingsList({ ...data, bindings }, project));
+    const links = element('nav', '', 'actions');
+    links.setAttribute('aria-label', '飞书相关设置');
+    links.append(channelLink('#/projects/' + id + '/schedules', '定时与通知', 'button-link quiet'), identity,
+      channelLink(me.role === 'super_admin' ? '#/settings/feishu' : '#/identity/feishu-apps', '管理飞书应用', 'button-link quiet'));
+    panel.replaceChildren(section, links);
+  } catch (err) {
+    if (live()) panel.replaceChildren(consoleState('项目群聊读取失败', readErrorText(err), { tone: 'error', retry }));
+  }
+}
+
+async function renderFeishuGroupEditorView(panel, current, targetChatId, preloaded = null, project = null) {
+  const backHref = project ? feishuProjectAddress(project.id) : '#/identity/feishu';
+  const back = channelLink(backHref, project ? '← 返回项目群聊' : '← 返回飞书绑定', 'button-link quiet');
+  const retry = () => project ? renderProjectFeishu(panel, current, project.id, targetChatId || 'new')
+    : renderFeishuGroupEditorView(panel, current, targetChatId);
   panel.replaceChildren(back, consoleState('正在读取群绑定配置', '正在读取仓库范围与可用模型。', { tone: 'loading' }));
   let groupData, chats = [], warnings = [];
   try {
@@ -372,7 +422,7 @@ async function renderFeishuGroupEditorView(panel, current, targetChatId, preload
       do {
         page = await api('/api/channels/service-bindings/candidates' + (cursor ? '?after=' + encodeURIComponent(cursor) : ''));
         if (!current()) return;
-        chats.push(...page.chats);
+        chats.push(...page.chats.filter(chat => !project || !chat.organization || chat.organization === project.organization));
         for (const code of page.errors) errors.add(code);
         cursor = page.next_after;
       } while (cursor);
@@ -383,6 +433,7 @@ async function renderFeishuGroupEditorView(panel, current, targetChatId, preload
         panel.replaceChildren(back, consoleState(errors.size ? '暂时无法核验飞书群' : '尚无可绑定的群',
           errors.size ? groupCandidateHints(errors).join(' ') : hint,
           { tone: errors.size ? 'error' : '', retry, retryLabel: '重新核验群成员' }));
+        if (project) panel.append(channelLink('#/identity/feishu', '管理个人飞书绑定', 'button-link quiet'));
         return;
       }
       warnings = groupCandidateHints(errors);
@@ -394,8 +445,8 @@ async function renderFeishuGroupEditorView(panel, current, targetChatId, preload
     return;
   }
   const editorCard = buildGroupBindingEditor({ ...groupData, chats }, {
-    targetChatId,
-    onClose: () => { location.hash = '#/identity/feishu'; },
+    targetChatId, project,
+    onClose: () => { location.hash = backHref; },
   });
   panel.replaceChildren(...(warnings.length ? [consoleState('部分飞书群暂时无法核验', warnings.join(' '),
     { tone: 'error', retry, retryLabel: '重新核验群成员' })] : []), editorCard);

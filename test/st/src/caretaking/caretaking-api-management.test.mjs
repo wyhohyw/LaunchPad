@@ -347,6 +347,18 @@ test('Overview REST API enforces RBAC, supports full CRUD, keeps /overview/statu
   assert.equal(ovIgnoringStale.status, 200);
   assert.equal(ovIgnoringStale.value.active_run, null);
 
+  // Task references alone confer no access to another project's status.
+  h.store.run("INSERT INTO tasks(id,repository_id,kind,status,summary,input,attempt,created_at,updated_at) SELECT 'other_repo_task','202',kind,status,summary,input,attempt,created_at,updated_at FROM tasks WHERE id='t_stale_done'");
+  const linkedGoal = await collab('/api/repositories/101/overview/goals', 'POST', {
+    title: '回归任务', kind: 'milestone',
+    pinned_links: ['t_stale_done', 'other_repo_task'].map(object_ref => ({ object_type: 'task', object_ref })),
+  });
+  assert.equal(linkedGoal.status, 201);
+  for (const path of ['/overview', '/overview/status']) {
+    const result = await viewer('/api/repositories/101' + path);
+    assert.deepEqual(result.value.goal_tasks, [{id: 't_stale_done', status: 'completed'}]);
+  }
+
   // POST /overview/evaluate triggers caretaking.manual event cleanly
   const evalRes = await collab('/api/repositories/101/overview/evaluate', 'POST', { reason: '手动评估验证' });
   assert.equal(evalRes.status, 201);

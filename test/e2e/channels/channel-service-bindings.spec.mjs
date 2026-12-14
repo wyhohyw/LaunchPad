@@ -6,6 +6,60 @@ import { transport, connector, bindFixture, inGroup, post, envelope } from '../.
 import { TaskEngine } from '../../../dist/agent/engine.js';
 import { sshPublicKey } from '../../../dist/projects/ssh-access.js';
 
+test('project Feishu groups keep repository scope, task permissions and return navigation', async ({ page }) => {
+  const wire = transport(), h = await harness(undefined, undefined, store => ({
+    engine: new TaskEngine(store, { call: async () => null }), channels: { origin: 'https://console.example.test', fetch: wire.fetch, longConnections: false }
+  }));
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  try {
+    const { admin, password } = await setup(h), a = await account(admin);
+    for (const id of ['101', '102']) await repository(admin, a.id, id);
+    const connectorId = await connector(admin);
+    bindFixture(h, connectorId, (await admin('/api/auth/me')).value.id);
+    const quiet = inGroup('', 'ou_alice');
+    quiet.event.message.mentions = [];
+    await post(h, connectorId, quiet);
+    await page.setViewportSize({ width: 1440, height: 1024 });
+    await page.goto(h.admin + '/#/settings/feishu');
+    await page.getByLabel('用户名', { exact: true }).fill('administrator');
+    await page.getByLabel('密码', { exact: true }).fill(password);
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await expect(page.locator('[data-module="settings"] svg path').first()).toHaveAttribute('d', 'M4 6h8m4 0h4M4 12h3m4 0h9M4 18h10m4 0h2M12 4v4M7 10v4M14 16v4');
+    const project = h.admin + '/#/projects/101/members?tab=feishu';
+    await page.locator('a[href="#/projects/101/members?tab=feishu"]').first().click();
+    await expect(page.getByTestId('members-tab-feishu')).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('link', {name: '创建群绑定'}).click();
+    const first = page.getByRole('checkbox', {name: 'fixture/project-101', exact: true});
+    await expect(first).toBeChecked();
+    await expect(page.getByRole('checkbox', {name: 'fixture/project-102', exact: true})).not.toBeChecked();
+    await expect(page.getByRole('group', {name: '项目任务权限'}).getByLabel('不可访问', {exact: true})).toBeChecked();
+    const save = page.getByRole('button', {name: '保存群聊助手'});
+    await first.uncheck();
+    await save.click();
+    await expect(page.getByText(/授权范围需包含当前项目/)).toBeVisible();
+    await first.check();
+    await save.click();
+    await expect(page).toHaveURL(project);
+    const row = page.getByRole('article', {name: '群聊助手绑定'});
+    await expect(row).toHaveCount(1);
+    const href = await row.getByRole('link', {name: '配置群聊助手'}).getAttribute('href');
+    await row.getByRole('link', {name: '配置群聊助手'}).click();
+    await expect(first).toBeChecked();
+    await page.getByRole('link', {name: /返回项目群聊/}).click();
+    await expect(row).toHaveCount(1);
+    await page.setViewportSize({width: 390, height: 844});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.goto(h.admin + '/#/projects/102/members?tab=feishu');
+    await expect(page.getByText(/当前尚无已绑定的飞书群/)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await page.goto(h.admin + '/' + href.replace('101/members','102/members'));
+    await expect(page.getByText(/该群未覆盖此项目/)).toBeVisible();
+    await expect(page.locator('#feishu-group-editor')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { await h.stop(); }
+});
+
 for (const width of [1440, 390]) test(`maintainer binds a group to the repository assistant over chosen repositories, chooses its permission level, manages schedules inside Feishu conversations and disables it at ${width}px (protocol fixtures)`, async ({ page }) => {
   const wire = transport(), errors = [], h = await harness(undefined, undefined, store => ({
     engine: new TaskEngine(store, { call: async () => null }), channels: { origin: 'https://console.example.test', fetch: wire.fetch, longConnections: false }

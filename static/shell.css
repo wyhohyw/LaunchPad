@@ -528,7 +528,7 @@ html { scroll-padding-top: calc(var(--console-header) + 12px); }
 }
 .quick-trigger kbd { margin-left: auto; font: inherit; font-size: var(--font-size-1); color: var(--color-text-muted); }
 .quick-trigger:hover { border-color: var(--color-brand); }
-#console-inbox-link[data-waiting]::after, .console-mobile-nav [data-waiting]::after {
+#console-inbox-link[data-waiting]::after, .console-mobile-nav [data-waiting]::after, .desk-rail [data-waiting]::after {
   content: attr(data-waiting); min-width: 20px; text-align: center; padding: 2px 6px;
   color: var(--color-warning); background: var(--color-warning-bg); border-radius: 10px;
   font-size: var(--font-size-1); font-weight: 650; margin-left: auto; line-height: var(--line-height-tight);
@@ -661,11 +661,21 @@ body.desk main#main-content { max-width:none; padding:0 20px 30px; }
  .desk .desk-rail { padding:7px 4px; top:var(--console-header); bottom:var(--console-mobile-height); gap:3px; }
  .desk .desk-rail :is(a,button) { font-size:10px; }
  .desk .desk-rail :is(.desk-search,.desk-mark) { display:none; }
- body.desk:not(.management-page-mode) main#main-content { margin-left:var(--desk-rail); }
- body.desk.management-page-mode .desk-rail { display:none; }
+ body.desk main#main-content { margin-left:var(--desk-rail); }
+ .desk-rail [data-module] { position:relative; }
+ .desk-rail [data-waiting]::after { position:absolute; top:0; right:0; min-width:15px; padding:0 3px; font-size:10px; line-height:15px; }
+ .desk-rail .desk-attention::after { content:''; position:absolute; right:6px; top:4px; width:7px; height:7px; background:var(--color-danger); border-radius:50%; }
+}
+@media(min-width:471px) and (max-width:767px) {
+ body.console-ready.desk { --console-mobile-height:env(safe-area-inset-bottom, 0px); --desk-rail:56px; }
+ body.console-ready.desk #console-mobile-nav { display:none; }
+ body.console-ready.desk .management-page { left:var(--desk-rail); }
+ .desk .desk-rail { padding:5px; gap:2px; }
+ .desk .desk-rail :is(a,button) { min-height:44px; width:100%; padding:5px 0; }
+ .desk .desk-rail [data-module=settings] { margin-top:auto; }
 }
 @media(max-width:470px) {
- body.desk:not(.management-page-mode) main#main-content { margin-left:0; }
+ body.desk main#main-content { margin-left:0; }
  .desk .desk-rail { display:none; }
 }
 
@@ -839,8 +849,8 @@ body.desk main#main-content { max-width:none; padding:0 20px 30px; }
 .desk #console-page:not(.desk-split) #task-view :is(.desk-task-tabs,.desk-composer) { position:static; }
 .desk #workspace .project-head :is(.quiet,.button-link),.desk #workspace .side-card :is(input:not([type=checkbox],[type=radio]),select,button:not(.switch)) { min-height:36px; }
 .desk #settings-panel .side-card { padding:18px 20px; margin:0; }
-.desk #workspace .project-content:has(>.desk-access) { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
-.desk #workspace .desk-access { grid-column:1/-1; margin:0; }
+.desk #workspace .project-content:has(>.desk-access) { display:grid; align-content:start; gap:14px; grid-template-columns:minmax(0,1fr); }
+.desk #workspace .desk-access { grid-column:1/-1; margin:0; background:var(--desk-tint); padding:12px 16px; }
 .desk #workspace .project-content:has(>.desk-access)>.side-card { align-content:start; }
 .desk .desk-dist progress { appearance:none; height:7px; border:0; background:#eff1f7; border-radius:9px; }
 .desk .desk-dist progress::-webkit-progress-bar { background:#eff1f7; border-radius:9px; }
@@ -888,4 +898,82 @@ body.desk main#main-content { max-width:none; padding:0 20px 30px; }
 @media(max-width:470px) {
  .desk .desk-task-tabs { gap:10px; flex-wrap:wrap; }
  .desk .desk-task-tabs button { font-size:12px; }
+}
+
+
+/* Settings in the workbench use the module rail and one scoped category list. */
+@media (min-width:540px) {
+  .desk-settings #console-sidebar :is(.console-sidebar-brand-copy,.console-primary-nav,.console-settings-nav,#desk-extra),
+  .desk-settings #console-sidebar .console-project-picker > :not(.console-permission),
+  .desk-settings #console-sidebar .console-project-picker:not(:has(.console-permission:not(:empty))),
+  .desk-settings #console-sidebar #tabs .project-super-nav-label,
+  .desk-settings #console-sidebar #tabs .project-settings-nav a:is([href$="/roles"],[href$="/schedules"]) { display:none; }
+  .desk-settings #console-sidebar .console-sidebar-brand { height:54px; min-height:54px; margin-bottom:0; padding:0 18px; }
+  .desk-settings #console-sidebar .desk-settings-title { font-size:17px; font-weight:650; color:var(--desk-ink); }
+  .desk-settings #console-sidebar #tabs { display:flex; flex-direction:column; padding:8px 0 18px; min-height:0; overflow:auto; gap:0; }
+  .desk-settings #console-sidebar #tabs #console-secondary-nav { order:-1; max-height:none; overflow:visible; }
+  .desk-settings #console-sidebar #tabs #desk-context { max-height:none; overflow:visible; }
+  .desk-settings #console-sidebar #tabs :is(.desk-link,.project-nav a) { gap:10px; padding:7px 10px; min-height:36px; text-align:left; }
+  .desk-settings #console-sidebar #tabs .console-nav-label { border:0; margin:22px 10px 5px; line-height:18px; }
+  .desk-settings #console-sidebar #tabs .project-nav > .console-nav-label:first-child { margin-top:12px; }
+  .desk-settings #console-sidebar .console-sidebar-meta { order:5; padding:6px 0 0; }
+  .desk-settings #console-sidebar .console-sidebar-meta:not(.desk-show-account) > :not(#desk-profile) { display:none; }
+  .desk-settings #console-sidebar #desk-profile { display:flex; align-items:center; gap:10px; width:100%; padding:5px 4px; background:none; font-size:13px; color:var(--desk-dim); border:none; box-shadow:none; }
+  .desk-settings #console-sidebar #desk-profile:hover { background:var(--desk-tint); }
+  #desk-profile b { display:grid; place-items:center; background:var(--desk-tint); color:var(--desk-purple); border-radius:7px; height:27px; min-width:27px; font-size:11px; }
+  #desk-profile span:first-of-type { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #desk-profile span:last-of-type { margin-left:auto; font-size:18px; }
+  #desk-profile[aria-expanded=true] span:last-of-type { transform:rotate(90deg); }
+  .desk-settings #desk-bar { margin-bottom:0; }
+  .desk-settings #console-platform-header {
+    margin:0 -20px 16px; padding:16px 20px; min-height:66px; background:white; border-bottom:1px solid var(--desk-line);
+  }
+  .desk-settings #console-platform-header #page-title { font-size:22px; }
+}
+
+.desk #workspace .desk-endpoints { grid-column:1/-1; padding:0 20px; margin:0; border-color:var(--desk-line); }
+.desk #workspace .desk-endpoints > h2 { margin:0; padding:16px 0; font-size:15px; }
+.desk #workspace .desk-endpoint { display:flex; align-items:center; gap:14px; padding:14px 0; border-top:1px solid var(--desk-line); }
+.desk .desk-endpoint > svg { width:36px; height:36px; padding:9px; border-radius:10px; background:var(--desk-tint); color:var(--desk-purple); flex:none; }
+.desk .desk-endpoint > div:first-of-type { flex:1; display:grid; gap:4px; min-width:0; font-size:14px; overflow-wrap:anywhere; }
+.desk .desk-endpoint span { color:var(--desk-dim); font-size:13px; }
+.desk .desk-endpoint .desk-readonly { color:var(--desk-dim); background:var(--desk-bg); font-size:12px; padding:3px 7px; margin-left:8px; font-weight:400; border-radius:5px; }
+.desk #workspace .desk-endpoint .actions { margin:0; }
+.desk #workspace .desk-endpoints > .side-card:not([hidden]) { padding:16px; margin:0 0 12px; background:var(--desk-bg); }
+.desk #workspace .desk-endpoints > .side-card[hidden], .desk #workspace .desk-endpoint button[hidden] { display:none; }
+.desk #workspace .desk-endpoints .project-form { max-width:780px; }
+.desk #workspace .desk-endpoints .project-form > button { justify-self:start; }
+@media(max-width:650px) {
+  .desk #workspace .desk-endpoint { flex-wrap:wrap; }
+  .desk #workspace .desk-endpoint .actions { width:100%; }
+}
+
+@media (min-width:540px) and (max-width:767px) {
+  body.desk-settings { --desk-pane:164px; --desk-rail:50px; }
+  .desk-settings #console-sidebar #tabs { flex:1; }
+  .desk-settings #console-sidebar #tabs .project-nav { flex-direction:column; }
+  .desk-settings #desk-rail .desk-mark { display:flex; margin-bottom:2px; width:32px; min-height:32px; height:32px; }
+  .desk-settings #desk-rail [data-module] { min-height:40px; padding:4px 0; }
+  .desk-settings:not(.desk-folded) #console-sidebar { display:flex; top:var(--console-header); padding-inline:7px; }
+  .desk-settings #console-sidebar #console-secondary-nav { display:block; }
+  .desk-settings #console-sidebar #tabs .project-nav { flex-wrap:nowrap; overflow:visible; }
+  .desk-settings #console-sidebar #tabs :is(.desk-link,.project-nav a) { white-space:normal; font-size:12px; padding:6px; gap:6px; }
+  .desk-settings #console-sidebar .console-sidebar-brand { margin:0 -7px; padding-inline:12px; height:44px; min-height:44px; }
+  .desk-settings #console-sidebar .desk-settings-title { font-size:15px; }
+  .desk-settings #console-sidebar #tabs .console-nav-label { margin:14px 6px 5px; }
+  body.desk-settings:not(.desk-folded) main#main-content { margin-left:calc(var(--desk-rail) + var(--desk-pane)); }
+  body.desk-settings main#main-content { padding:0 10px 20px; }
+  .desk-settings #console-section-region,.desk-settings #console-mobile-scope:not(:has(.console-permission:not(:empty))) { display:none; }
+  .desk-settings #desk-bar { display:flex; margin:0 -10px; height:44px; padding:0 8px; gap:6px; }
+  .desk-settings #desk-bar .desk-find { font-size:0; gap:0; padding:5px; }
+  .desk-settings #desk-bar kbd { display:none; }
+  .desk-settings #console-platform-header { margin:0 -10px 10px; padding:8px 12px; min-height:48px; }
+  .desk-settings #console-platform-header #page-title { font-size:17px; }
+  .desk-settings #workspace .desk-endpoint { flex-wrap:wrap; gap:8px; padding:12px 0; }
+  .desk-settings #workspace .desk-endpoint .actions { width:auto; margin-left:auto; gap:6px; }
+  .desk-settings #workspace .desk-endpoint > div:first-of-type { flex-basis:145px; }
+  .desk-settings #workspace .desk-endpoints { padding:0 12px; }
+  .desk-settings #workspace .desk-access { flex-wrap:wrap; gap:6px; padding:10px; }
+  .desk-settings #workspace .desk-access p { margin:0; }
+  .desk-settings #workspace :is(.desk-access,.desk-endpoint) :is(button,.button-link) { min-height:34px; font-size:12px; padding:5px 8px; }
 }

@@ -14,8 +14,11 @@ async function localLogin(page, origin, password) {
   await expect(page.locator('#identity')).toBeVisible();
 }
 // #1039: a settings card title is an h2 under the page h1 (sub-sections inside a card are h3).
-const cards = page => page.locator('#settings-panel .side-card > h2').allInnerTexts();
-const loginCard = page => page.locator('#settings-panel .side-card').filter({ has: page.getByRole('heading', { name: 'GitHub 登录（只读）', exact: true }) });
+const cards = page => page.locator('#settings-panel .desk-endpoints > h2').allInnerTexts();
+async function loginCard(page) {
+  await page.locator('.desk-endpoint').filter({ hasText: 'GitHub 登录' }).getByRole('button', { name: '详情' }).click();
+  return page.locator('#settings-panel .desk-endpoints > .side-card').filter({ has: page.getByRole('heading', { name: 'GitHub 登录（只读）', exact: true }) });
+}
 
 test('公网接入同屏显示地址、验证结果、Tunnel 与只读的 GitHub 登录配置，且不新增请求', async ({ page }) => {
   const h = await harness(), errors = [], reads = [];
@@ -29,8 +32,8 @@ test('公网接入同屏显示地址、验证结果、Tunnel 与只读的 GitHub
     await expect(page).toHaveURL(/#\/settings\/access$/);
     await expect(page.getByTestId('settings-rerun-onboarding')).toHaveAttribute('href', '#/settings/onboarding');
     // 同屏展示公网 HTTPS 地址、公开看板独立域名、Tunnel 状态、只读 GitHub 登录配置与外部执行兑换地址。
-    await expect.poll(() => cards(page)).toEqual(['公网 HTTPS 地址', '公开看板独立域名', 'Cloudflare Tunnel', 'GitHub 登录（只读）', '外部执行兑换地址']);
-    const card = loginCard(page);
+    await expect.poll(() => cards(page)).toEqual(['公网入口', '身份与外部执行', '关联检查']);
+    const card = await loginCard(page);
     await expect(card).toContainText('未启用：只能用本地账号登录');
     // 没保存过配置就不点名任何 App：这里说「未配置」，与下一行的「Client ID 未填写」一致。
     await expect(card).toContainText(/认证方式\s*未配置/);
@@ -59,7 +62,7 @@ test('已启用独立 OAuth App 时只读页显示生效值，且不回显 Clien
     expect(saved.status).toBe(200);
     await localLogin(page, h.admin, password);
     await page.goto(h.admin + '/#/settings/access');
-    const card = loginCard(page);
+    const card = await loginCard(page);
     await expect(card).toContainText('已启用：用户可以用 GitHub 账号登录');
     await expect(card).toContainText('Client ID');
     await expect(card).toContainText('Ov23.login');
@@ -72,7 +75,7 @@ test('已启用独立 OAuth App 时只读页显示生效值，且不回显 Clien
     // 390px 下同屏可读，没有横向滚动。
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await expect(loginCard(page)).toContainText('Ov23.login');
+    await expect(await loginCard(page)).toContainText('Ov23.login');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(errors).toEqual([]);
   } finally { await h.stop(); rmSync(h.directory, { recursive: true, force: true }); }
@@ -95,7 +98,7 @@ test('已启用现有工作 GitHub App 时只读页展示关联 App 与回调地
     await page.waitForLoadState('networkidle'); reads.length = 0;
     await page.getByRole('link', { name: '全局设置', exact: true }).click();
     await expect(page).toHaveURL(/#\/settings\/access$/);
-    const card = loginCard(page);
+    const card = await loginCard(page);
     await expect(card).toContainText('已启用：用户可以用 GitHub 账号登录');
     await expect(card).toContainText('现有工作 GitHub App');
     await expect(card).toContainText('Launchpad Work App（launchpad-work） · App ID 555');
@@ -124,7 +127,7 @@ test('登录仍使用历史未关联 GitHub App 时只读页提示重新关联�
     h.store.run("INSERT INTO settings VALUES('identity.github_login',?)", h.store.secrets.seal({ enabled: true, client_id: 'Iv1.legacy', client_secret: testPassword(), admin_origin: 'https://old.example.com', account_id: 'repository-app' }, 'identity.github_login'));
     await localLogin(page, h.admin, password);
     await page.goto(h.admin + '/#/settings/access');
-    const card = loginCard(page);
+    const card = await loginCard(page);
     await expect(card).toContainText('历史 GitHub App（未关联已登记账号）');
     await expect(card).toContainText('当前登录仍使用历史遗留的 GitHub App 凭据');
     await expect(card).toContainText('登录 Callback URL');

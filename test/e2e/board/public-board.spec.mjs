@@ -285,7 +285,8 @@ test('project board settings customize title, branch lines, thresholds and tab v
     await page.getByLabel('用户名', { exact: true }).fill('administrator');
     await page.getByLabel('密码', { exact: true }).fill(f.password);
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    const boardOriginCard = page.locator('#settings-panel .side-card').filter({
+    await page.locator('.desk-endpoint').filter({ hasText: '公开看板独立域名' }).getByRole('button', { name: '修改' }).click();
+    const boardOriginCard = page.locator('#settings-panel .desk-endpoints > .side-card').filter({
       has: page.getByRole('heading', { name: '公开看板独立域名', exact: true }),
     });
     await expect(boardOriginCard).toContainText('未配置（公开看板未启用）');

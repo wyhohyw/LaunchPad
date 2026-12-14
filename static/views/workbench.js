@@ -36,11 +36,54 @@ function deskPreference(key, value) {
   } catch { /* Storage can be disabled. */ }
 }
 function resetDesk() {
+  deskSettingsPanel(false);
   document.querySelectorAll('.desk-picker[open]').forEach(dialog => dialog.close());
   document.body.classList.remove('desk', 'desk-folded', 'desk-menu-open');
   for (const id of ['desk-rail', 'desk-context', 'desk-bar', 'desk-extra', 'desk-directory', 'desk-switch', 'desk-mobile-switch']) $(id)?.remove();
   const secondary = $('console-secondary-nav');
   if (secondary && secondary.parentNode !== $('main-content')) $('console-section-region').after(secondary);
+}
+const deskSettingsWidth = matchMedia('(min-width:540px)');
+deskSettingsWidth.addEventListener('change', () => { if (tab === 'settings') syncConsoleShell(); });
+// The workbench reuses the same permission-filtered category menu as the classic shell.
+// Keep the workspace links directly below it, without a second copy of project navigation.
+function deskSettingsPanel(enabled) {
+  const root = document.body, menu = $('console-secondary-nav'), brand = document.querySelector('#console-sidebar .console-sidebar-brand');
+  root.classList.toggle('desk-settings', enabled);
+  if (!enabled) {
+    $('desk-settings-title')?.remove();
+    $('desk-profile')?.remove();
+    $('console-sidebar-meta').classList.remove('desk-show-account');
+    return;
+  }
+  let title = $('desk-settings-title');
+  if (!title) {
+    title = element('strong', '', 'desk-settings-title');
+    title.id = 'desk-settings-title';
+    brand.prepend(title);
+  }
+  title.textContent = t('nav.settings');
+  const category = menu.querySelector('.project-nav');
+  if (category) {
+    for (const a of category.querySelectorAll('a')) {
+      if (a.querySelector('svg')) continue;
+      const href = a.getAttribute('href');
+      const icons = { access:'webhook', github:'book', feishu:'message', models:'package', computers:'monitor', nodes:'pulse', projects:'users', operations:'gear' };
+      a.prepend(consoleIcon(icons[href.split('/').pop()] || 'gear'));
+    }
+  }
+  let profile = $('desk-profile');
+  if (!profile) {
+    const meta = $('console-sidebar-meta');
+    profile = button('', () => {
+      profile.setAttribute('aria-expanded', String(meta.classList.toggle('desk-show-account')));
+    }, 'quiet desk-profile');
+    profile.id = 'desk-profile';
+    profile.setAttribute('aria-expanded', 'false');
+    meta.append(profile);
+  }
+  const name = userDisplayName(me);
+  profile.replaceChildren(element('b', name.slice(0, 2).toUpperCase()), element('span', name), element('span', '›'));
 }
 function syncDesk(repo, project, platform, personal) {
   const root = document.body;
@@ -49,18 +92,20 @@ function syncDesk(repo, project, platform, personal) {
   const part = project?.section || tab;
   const view = item?.view || '';
   const reports = view === 'summary' && projectQueryParams().get('view') === 'reports';
-  const mod = reports || ['issues', 'prs'].includes(view) ? 'repo'
+  const mobile = consoleMedia.matches;
+  const mod = mobile && (part === 'inbox' || part === 'costs') ? part
+    : reports || ['issues', 'prs'].includes(view) ? 'repo'
     : ['task', 'new-task', 'inbox'].includes(part) || view === 'tasks' ? 'tasks'
     : part === 'roles' || view === 'roles' ? 'roles'
     : part === 'management' ? 'assistant'
     : ['schedules', 'activity'].includes(part) ? 'auto'
     : platform || personal || part === 'costs' || (project && isProjectSettingsSection(part)) ? 'settings' : 'project';
   const labels = {
+    inbox: t('nav.inbox'), costs: deskText('用量','Usage'),
     project: deskText('项目','Projects'), repo: deskText('仓库看板','Insights'), tasks: deskText('任务','Tasks'),
     roles: deskText('角色','Roles'), assistant: deskText('助手','Chat'), auto: deskText('自动化','Auto'), settings: deskText('设置','Settings')
   };
   const path = name => consolePageAddress(name, id || null);
-  const mobile = consoleMedia.matches;
   const classic = deskPreference('layout') === 'classic';
   const toggleLayout = () => {
     deskPreference('layout', classic ? 'workbench' : 'classic');
@@ -82,7 +127,9 @@ function syncDesk(repo, project, platform, personal) {
   root.classList.toggle('desk-folded', !classic && deskPreference('folded') === 'yes');
   const secondary = $('console-secondary-nav');
   const panel = $('tabs');
-  if (classic || mobile) {
+  const showSettings = !classic && platform && deskSettingsWidth.matches;
+  deskSettingsPanel(showSettings);
+  if (classic || (mobile && !showSettings)) {
     if (secondary.parentNode !== $('main-content')) $('console-section-region').after(secondary);
   } else if (secondary.parentNode !== panel) panel.prepend(secondary);
   if (classic) {
@@ -128,6 +175,10 @@ function syncDesk(repo, project, platform, personal) {
     ['assistant','chat','management'], ['auto','calendar','schedules'],
     ['settings','gear',id ? 'basic' : me.role === 'super_admin' ? 'settings/access' : 'identity']
   ];
+  if (mobile) {
+    routes.splice(3,0,['inbox','inbox','inbox']);
+    routes.splice(-1,0,['costs','chart','costs']);
+  }
   const links = [];
   const put = (label, icon, href, active = false) => links.push({label, icon, href, active});
   if (mod === 'project') {
@@ -162,7 +213,9 @@ function syncDesk(repo, project, platform, personal) {
   } else if (mod === 'settings' && id) {
     if (!platform && !personal) put(deskText('全部项目用量','All usage'),'chart','#/costs');
   }
-  const signature = JSON.stringify([me.id, me.role, mod, id, repo?.full_name, links, location.hash, mobile, labels.project]);
+  const selected = platform && secondary.querySelector('a[aria-current="page"]')?.textContent;
+  if (selected && $('page-title')) $('page-title').textContent = selected;
+  const signature = JSON.stringify([selected, showSettings, me.id, me.role, mod, id, repo?.full_name, links, location.hash, mobile, labels.project]);
   if (bar.dataset.signature === signature) return;
   bar.dataset.signature = signature;
   root.classList.remove('desk-menu-open');
@@ -180,9 +233,19 @@ function syncDesk(repo, project, platform, personal) {
       control.append(consoleIcon(icon), element('span', labels[key]));
     } else control = deskAnchor(path(page),labels[key],icon);
     if (key === mod) control.setAttribute('aria-current','true');
-    control.title = labels[key]; rail.append(control);
+    control.dataset.module = key;
+    control.title = key === 'costs' ? t('nav.costs') : labels[key];
+    if (key === 'costs') control.setAttribute('aria-label',control.title);
+    rail.append(control);
   }
+  if (mobile) updateConsoleAssistant();
   context.replaceChildren();
+  if (showSettings) {
+    context.append(element('p',deskText('工作空间','Workspace'),'console-nav-label'),
+      deskAnchor('#/identity/agent-tokens',t('nav.agent_tokens'),'package','desk-link'),
+      deskAnchor('#/identity',t('nav.preferences'),'user','desk-link'),
+      deskAnchor('#/costs',deskText('全部用量与成本','All usage'),'chart','desk-link'));
+  }
   if (links.length) context.append(element('p',labels[mod],'console-nav-label'));
   for (const {label, href, icon, active} of links) {
     const link = deskAnchor(href,label,icon,'desk-link');
@@ -198,7 +261,7 @@ function syncDesk(repo, project, platform, personal) {
   const scope = button('', () => openScopePicker(scope), 'quiet desk-scope');
   scope.append(consoleIcon('folder'), element('span', repo ? scopeRepository(repo) : deskText('工作空间','Workspace')),element('small','⌄'));
   scope.title = t('nav.switch_project');
-  const caption = links.find(link => link.active)?.label || (project ? projectSectionCaption(part) : platform ? t('nav.settings') : personal ? t('nav.preferences') : labels[mod]);
+  const caption = selected || links.find(link => link.active)?.label || (project ? projectSectionCaption(part) : platform ? t('nav.settings') : personal ? t('nav.preferences') : labels[mod]);
   bar.replaceChildren(fold,scope,element('span','/'));
   if (caption && caption !== labels[mod]) bar.append(element('span',labels[mod],'desk-parent'),element('span','/','desk-parent'));
   bar.append(element('strong',caption || labels[mod]));

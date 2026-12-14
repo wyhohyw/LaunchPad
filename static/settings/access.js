@@ -137,3 +137,60 @@ function loginAccessCard(login) {
   section.append(onlyRead);
   return section;
 }
+
+// Keep the original live editors, including their validation and confirmation prompts.
+function deskAccessRows(view, strip, external, address) {
+  const network = settingsCard('公网入口'), execution = settingsCard('身份与外部执行'), checks = settingsCard('关联检查');
+  for (const card of [network, execution, checks]) card.classList.add('desk-endpoints');
+  const summaries = [];
+  function add(host, icon, label, read, { editor, action = '修改', copy, link, badge, prefix = '' } = {}) {
+    const row = element('div', '', 'desk-endpoint');
+    const text = element('div'), title = element('strong', label), summary = element('span'), actions = element('div', '', 'actions');
+    if (badge) title.append(element('small', badge, 'desk-readonly'));
+    text.append(title, summary);
+    row.append(consoleIcon(icon), text, actions);
+    host.append(row);
+    if (copy) {
+      const copyButton = button(copy, async () => {
+        copyButton.textContent = await copyTextToClipboard(read()) ? '已复制' : '请手动复制';
+        setTimeout(() => { copyButton.textContent = copy; }, 1500);
+      }, 'quiet');
+      actions.append(copyButton);
+      summaries.push(() => { copyButton.hidden = !read(); });
+    }
+    if (editor) {
+      editor.hidden = true;
+      const toggle = button(action, () => {
+        editor.hidden = !editor.hidden;
+        toggle.textContent = editor.hidden ? action : '收起';
+        toggle.setAttribute('aria-expanded', String(!editor.hidden));
+        if (!editor.hidden) editor.querySelector('input')?.focus();
+      }, 'quiet');
+      toggle.setAttribute('aria-expanded', 'false');
+      actions.append(toggle);
+      host.append(editor);
+    }
+    if (link) {
+      const target = settingsLink(...link);
+      target.className = 'button-link quiet';
+      actions.append(target);
+    }
+    summaries.push(() => { summary.textContent = prefix + (read() || '未配置'); });
+  }
+  add(network, 'webhook', '公网 HTTPS 地址', () => view.onboarding.public_address?.origin, { editor: view.address.section, copy: '复制' });
+  add(network, 'board', '公开看板独立域名', () => view.onboarding.public_board_origin?.origin, { editor: view.boardOrigin.section });
+  add(network, 'pulse', 'Cloudflare Tunnel', () => {
+    const tunnel = view.onboarding.tunnel;
+    return !tunnel.available ? '未部署 Tunnel 服务' : tunnel.token_configured ? tunnelStates[tunnel.state] || '已配置' : '未启用';
+  }, { editor: view.tunnel.section, action: '配置 Tunnel' });
+  const login = view.onboarding.github_login;
+  const mode = !login || login.source === 'empty' ? '未配置' : login.application_type === 'github_app' ? '共享工作 App' : '独立 OAuth App';
+  add(execution, 'book', 'GitHub 登录', () => login?.callback_url, {
+    badge: '只读', prefix: mode + ' · ', copy: '复制回调', editor: loginAccessCard(login), action: '详情', link: ['#/settings/onboarding/2', '登录设置']
+  });
+  add(execution, 'terminal', '外部执行兑换地址', () => address.token_audience, { editor: external, copy: '复制' });
+  add(checks, 'check', 'GitHub App 与 Webhook', () => '查看已安装的组织、仓库范围与事件订阅。', { link: ['#/settings/github', '检查连接'] });
+  view.refreshSummary = () => summaries.forEach(refresh => refresh());
+  view.refreshSummary();
+  return [strip, network, execution, checks];
+}

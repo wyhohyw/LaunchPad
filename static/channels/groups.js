@@ -82,7 +82,7 @@ function bindingStateBadgeClass(state) {
 }
 
 // Standalone group binding configuration view (#/identity/feishu/groups/new or #/identity/feishu/groups/<chat-id>).
-function buildGroupBindingEditor(data, { targetChatId = null, onClose = () => { location.hash = '#/identity/feishu'; } } = {}) {
+function buildGroupBindingEditor(data, { targetChatId = null, project = null, onClose = () => { location.hash = '#/identity/feishu'; } } = {}) {
   const section = element('section', '', 'side-card feishu-group-editor-card');
   section.id = 'feishu-group-editor';
   const form = element('form', '', 'project-form');
@@ -91,7 +91,8 @@ function buildGroupBindingEditor(data, { targetChatId = null, onClose = () => { 
   const titleWrap = element('div', '', 'feishu-detail-title');
   const editorTitle = element('h2', '创建群绑定');
   titleWrap.append(editorTitle);
-  head.append(titleWrap, channelLink('#/identity/feishu', '← 返回飞书绑定', 'button-link quiet'));
+  const backHref = project ? feishuProjectAddress(project.id) : '#/identity/feishu';
+  head.append(titleWrap, channelLink(backHref, project ? '← 返回项目群聊' : '← 返回飞书绑定', 'button-link quiet'));
   section.append(head,
     note('第一个配置的维护人成为该群助手负责人（需已绑定个人飞书、在该群中，并对所选仓库或组织有配置权限）；之后负责人、所属组织管理员和超级管理员均可在此修改仓库范围、权限、模型与提示词。'));
 
@@ -666,7 +667,10 @@ function buildGroupBindingEditor(data, { targetChatId = null, onClose = () => { 
     const org = current?.enabled && current.scope.organization;
     organizationKind.checked = !!org && !organizationKind.disabled; repositoriesKind.checked = !organizationKind.checked;
     if (org) organization.value = org.id;
-    for (const [id, control] of boxes) control.checked = !!current?.enabled && current.scope.repositories.some(r => r.id === id);
+    for (const [id, control] of boxes) {
+      control.checked = current?.enabled ? current.scope.repositories.some(r => r.id === id) : id === project?.id;
+    }
+    showGithubEffective();
     refreshCopySources();
     showProfile(); applyRepoVisibility(); showScope();
     updateModelOptions({ autoSelectDefault: !current });
@@ -678,6 +682,11 @@ function buildGroupBindingEditor(data, { targetChatId = null, onClose = () => { 
   form.addEventListener('submit', async event => {
     event.preventDefault(); save.disabled = true; status.textContent = '正在核验你的飞书绑定、群成员身份和所选范围的配置权限…';
     const selected = organizationKind.checked ? { kind: 'organization', organization: organization.value } : { kind: 'repositories', repositories: [...boxes].filter(([, control]) => control.checked).map(([id]) => id) };
+    if (project && !(organizationKind.checked ? organization.value === project.organization : boxes.get(project.id)?.checked)) {
+      status.textContent = '授权范围需包含当前项目。如需移除此项目，请从个人设置的飞书绑定中修改。';
+      save.disabled = false;
+      return;
+    }
     try {
       const taskMode = selectedTaskMode();
       const permissions = { ...githubReads, github_write: chosenGithubWrite(), ...platformEdited };
@@ -700,7 +709,8 @@ function buildGroupBindingEditor(data, { targetChatId = null, onClose = () => { 
         enabled: true,
         expected_revision: expected,
       });
-      history.replaceState(null, '', '#/identity/feishu');
+      if (request !== renderVersion || !section.isConnected) return;
+      history.replaceState(null, '', backHref);
       await start();
     } catch (err) { status.textContent = bindingSaveError(err); save.disabled = false; }
   });
@@ -715,7 +725,7 @@ function buildGroupBindingEditor(data, { targetChatId = null, onClose = () => { 
 }
 
 // Scannable group bindings list for #/identity/feishu (active/paused first, disabled folded).
-function buildGroupBindingsList(data) {
+function buildGroupBindingsList(data, project = null) {
   const root = element('div');
   const activeOrPaused = data.bindings.filter(b => b.state !== 'disabled');
   const disabledBindings = data.bindings.filter(b => b.state === 'disabled');
@@ -773,7 +783,7 @@ function buildGroupBindingsList(data) {
     const transferDrawer = element('div', '', 'feishu-row-drawer'); transferDrawer.hidden = true;
 
     if (canViewChat) actions.append(channelLink('#/conversations/' + b.chat_id, '查看聊天记录', 'button-link quiet'));
-    if (b.can_manage) actions.append(channelLink('#/identity/feishu/groups/' + b.chat_id, b.enabled ? '配置群聊助手' : '重新启用并配置', 'button-link quiet'));
+    if (b.can_manage) actions.append(channelLink(project ? feishuProjectAddress(project.id, b.chat_id) : '#/identity/feishu/groups/' + b.chat_id, b.enabled ? '配置群聊助手' : '重新启用并配置', 'button-link quiet'));
     if (b.enabled && b.can_manage) actions.append(channelLink(`#/conversations/${b.chat_id}?section=schedules`, '定时任务', 'button-link quiet'));
     if (b.can_transfer) {
       transferDrawer.append(channelOwnerTransfer(b));

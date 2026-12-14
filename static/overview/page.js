@@ -135,6 +135,76 @@ function createCaretakingOverviewController({
     reqSeq: 0,
   };
 
+  let focusGoal = new URLSearchParams(location.hash.split('?')[1]).get('goal');
+  const taskStatuses = new Map();
+
+  function updateGoalTaskStatuses(rows) {
+    if (!Array.isArray(rows)) return;
+    taskStatuses.clear();
+    for (const row of rows) taskStatuses.set(row.id, row.status);
+    for (const node of container.querySelectorAll('[data-goal-task-status]')) {
+      const status = taskStatuses.get(node.dataset.goalTaskStatus);
+      if (node.dataset.status === (status || '')) continue;
+      node.dataset.status = status || '';
+      node.closest('button').disabled = !status;
+      node.replaceChildren(status ? taskState({ status }) : '状态不可用');
+    }
+  }
+
+  // Older control planes don't include goal_tasks. Only look up exact, project-scoped matches on load.
+  async function loadLegacyGoalStatuses(data) {
+    const ids = new Set((data.goals || []).flatMap(g => (g.links || []).filter(l => l.object_type === 'task').map(l => l.object_ref)));
+    const rows = [];
+    for (const id of ids) {
+      if (!alive() || state.data !== data) return;
+      try {
+        const query = new URLSearchParams({repository_id: repositoryId, q: id, limit: '10'});
+        const {tasks} = await api('/api/tasks?' + query);
+        const row = tasks.find(t => t.id === id);
+        if (row) rows.push(row);
+      } catch (err) {
+        if (!alive() || onRevoke?.(err)) return;
+      }
+    }
+    if (alive() && state.data === data) updateGoalTaskStatuses(rows);
+  }
+
+  async function prepareGoalTask(goal, trigger) {
+    trigger.disabled = true;
+    trigger.textContent = '读取目标…';
+    try {
+      const detail = await api(`/api/repositories/${encodeURIComponent(repositoryId)}/overview/goals/${encodeURIComponent(goal.id)}`);
+      if (!alive() || !trigger.isConnected) return;
+      if (detail.goal.status !== 'active') {
+        await loadFull();
+        return;
+      }
+      newRoadmapTask(repositoryId, detail);
+    } catch (err) {
+      if (!alive() || onRevoke?.(err)) return;
+      setFeedback('error', '无法读取目标，请刷新后重试。' + readErrorText(err));
+    } finally {
+      trigger.disabled = false;
+      trigger.textContent = '创建任务';
+    }
+  }
+
+  function renderLinkedTask(link) {
+    const id = link.object_ref;
+    const task = button('', () => openTask(id).catch(error), 'quiet goal-task-link');
+    task.dataset.goalTask = id;
+    const label = element('span', link.object_title || '查看关联任务', 'goal-task-name');
+    const status = element('span', '', 'goal-task-status');
+    status.dataset.goalTaskStatus = id;
+    const value = taskStatuses.get(id);
+    status.dataset.status = value || '';
+    task.disabled = !value;
+    status.append(value ? taskState({ status: value }) : '状态不可用');
+    task.title = '查看任务 ' + id;
+    task.append(element('code', shortId(id)), label, status);
+    return task;
+  }
+
   function statusKeyOf(overviewOrStatus) {
     if (!overviewOrStatus) return null;
     const latestId = overviewOrStatus.latest_run_id !== undefined
@@ -163,6 +233,9 @@ function createCaretakingOverviewController({
       const data = await api(`/api/repositories/${encodeURIComponent(repositoryId)}/overview`);
       if (!alive() || seq !== state.reqSeq) return;
       state.data = data;
+      if (focusGoal) state.goalStatusFilter = data.goals.find(g => g.id === focusGoal)?.status || 'active';
+      updateGoalTaskStatuses(data.goal_tasks || []);
+      if (!data.goal_tasks) void loadLegacyGoalStatuses(data);
       state.loading = false;
       state.error = null;
       state.lastKey = statusKeyOf(data);
@@ -176,6 +249,11 @@ function createCaretakingOverviewController({
         void loadGoalDetail(state.expandedGoalId, { silent: true });
       }
       render();
+      if (focusGoal) {
+        const target = container.querySelector('[data-goal-id="' + CSS.escape(focusGoal) + '"]');
+        focusGoal = null;
+        target?.scrollIntoView({block: 'center'});
+      }
     } catch (err) {
       if (!alive() || seq !== state.reqSeq) return;
       if (typeof onRevoke === 'function' && onRevoke(err)) return;
@@ -199,6 +277,7 @@ function createCaretakingOverviewController({
       const st = await api(`/api/repositories/${encodeURIComponent(repositoryId)}/overview/status`);
       if (!alive()) return;
       state.statusSnapshot = st;
+      updateGoalTaskStatuses(st.goal_tasks);
       if (st.live && typeof onLiveCapacity === 'function') onLiveCapacity(st.live);
       const nextKey = statusKeyOf(st);
       const prevActiveId = state.data.active_run?.id ?? null;
@@ -378,7 +457,7 @@ function createCaretakingOverviewController({
   async function handleDeleteGoal(goal) {
     const ok = await askConfirm({
       title: `删除目标「${goal.title}」？`,
-      body: ['删除后将移除该目标的定义与关联记录；若该目标由某条发现采纳而来，对应发现将重新回到待处理状态。'],
+      body: ['删除后会移除目标定义和关联记录，已创建的任务和 GitHub Issue 将保留。若目标来自改进建议，该建议将恢复为待处理。'],
       action: '删除目标',
       danger: true,
     });
@@ -611,24 +690,11 @@ function createCaretakingOverviewController({
     return form;
   }
 
-  function renderRadarCard(data) {
-    const cardEl = element('section', '', 'overview-card');
-    const head = element('div', '', 'overview-card-head');
-    head.append(element('h2', '六维工程健康度'));
-    if (state.selectedDimension) {
-      const clearBtn = button('清除维度筛选', () => {
-        state.selectedDimension = null;
-        render();
-      }, 'quiet');
-      clearBtn.dataset.testid = 'caretaking-clear-dim-filter';
-      head.append(clearBtn);
-    }
-    cardEl.append(head);
-
+  function getRadarDimensions(data) {
     const settings = data.settings || { target_scores: {} };
     const snapDims = data.latest_run?.snapshot?.dimensions || [];
     const byKey = new Map(snapDims.map(d => [d.key, d]));
-    const radarDims = CARETAKING_RADAR_DIMENSIONS.map(meta => {
+    return CARETAKING_RADAR_DIMENSIONS.map(meta => {
       const existing = byKey.get(meta.key);
       return existing
         ? existing
@@ -643,14 +709,39 @@ function createCaretakingOverviewController({
             evidence: [],
           };
     });
+  }
+
+  function renderRadarCard(radarDims, detailSlot) {
+    const integrated = !!detailSlot;
+    const cardEl = element('section', '', 'overview-card');
+    const head = element('div', '', 'overview-card-head');
+    head.append(element('h2', '六维工程健康度'));
+    if (integrated) {
+      cardEl.classList.add('health-radar-card');
+      if (!state.selectedDimension) head.append(element('span', '点击维度查看详情', 'health-hint'));
+    }
+    if (state.selectedDimension) {
+      const clearBtn = button('清除维度筛选', () => {
+        toggleDim(state.selectedDimension);
+      }, 'quiet');
+      clearBtn.dataset.testid = 'caretaking-clear-dim-filter';
+      head.append(clearBtn);
+    }
+    cardEl.append(head);
 
     const toggleDim = key => {
       state.selectedDimension = state.selectedDimension === key ? null : key;
       render();
+      if (integrated) {
+        container.querySelector(`[data-dimension-card="${key}"]`)?.focus({preventScroll:true});
+      }
     };
 
     const radarWrap = element('div', '', 'overview-radar-wrap');
-    radarWrap.append(renderHealthRadarSvg(radarDims, {
+    const plot = integrated ? element('div', '', 'health-radar-plot') : radarWrap;
+    if (integrated) radarWrap.append(plot);
+    plot.append(renderHealthRadarSvg(radarDims, {
+      externalLabels: integrated,
       selectedDimension: state.selectedDimension,
       onSelectDimension: toggleDim,
     }));
@@ -660,16 +751,13 @@ function createCaretakingOverviewController({
       item.append(element('span', '', `overview-legend-swatch ${cls}`), element('span', text));
       return item;
     };
-    legend.append(
-      mkLegend('is-score', '当前评分'),
-      mkLegend('is-target', '目标基线'),
-      mkLegend('is-unknown', '未知（缺少信号）'),
-    );
+    legend.append(mkLegend('is-score', '当前评分'), mkLegend('is-target', '目标基线'));
+    if (radarDims.some(dim => dim.score == null)) legend.append(mkLegend('is-unknown', '未知（缺少信号）'));
     radarWrap.append(legend);
     cardEl.append(radarWrap);
 
-    // 6 dimension cards (click to filter findings)
-    const dimGrid = element('div', '', 'overview-dim-grid');
+    // Each point has one native keyboard-accessible label. Classic mode keeps the separate grid.
+    const dimGrid = integrated ? plot : element('div', '', 'overview-dim-grid');
     for (const dim of radarDims) {
       const btn = element('button', '', 'quiet overview-dim-btn');
       btn.type = 'button';
@@ -677,9 +765,29 @@ function createCaretakingOverviewController({
       btn.setAttribute('aria-pressed', String(state.selectedDimension === dim.key));
       btn.addEventListener('click', () => toggleDim(dim.key));
 
+      const isUnknown = dim.score == null;
+      if (integrated) {
+        const target = dim.target_score;
+        const level = dim.level ? 'L' + dim.level : '未定级';
+        const value = element('span', '', 'health-axis-value');
+        value.append(element('b', isUnknown ? '未知' : String(dim.score)),element('span', ' / ' + target));
+        const meta = element('span',level,'health-axis-meta');
+        const delta = isUnknown ? null : dim.delta;
+        let change = '';
+        if (typeof delta === 'number') {
+          change = delta === 0 ? '持平' : (delta > 0 ? '+' : '') + delta;
+          meta.append(element('span',change,delta > 0 ? 'health-up' : delta < 0 ? 'health-down' : ''));
+        }
+        btn.classList.add('health-axis-label');
+        btn.title = dim.summary || dim.name;
+        btn.setAttribute('aria-label', [dim.name,isUnknown ? '未知' : dim.score+' 分','目标 '+target+' 分',level,
+          change && '较上次 '+change,dim.summary].filter(Boolean).join('，'));
+        btn.append(element('span',dim.name,'health-axis-name'), value, meta);
+        plot.append(btn);
+        continue;
+      }
       const topLine = element('div', '', 'overview-dim-row');
       topLine.append(element('span', dim.name, 'overview-dim-name'));
-      const isUnknown = dim.score === null || dim.score === undefined;
       const scoreEl = element('span', isUnknown ? '未知' : `${dim.score} 分`, isUnknown ? 'overview-dim-score is-unknown' : 'overview-dim-score');
       topLine.append(scoreEl);
 
@@ -692,7 +800,7 @@ function createCaretakingOverviewController({
       if (dim.summary) btn.append(element('span', clipText(dim.summary, 64), 'overview-dim-sub'));
       dimGrid.append(btn);
     }
-    cardEl.append(dimGrid);
+    if (!integrated) cardEl.append(dimGrid);
 
     // Selected dimension detail drawer
     if (state.selectedDimension) {
@@ -712,19 +820,55 @@ function createCaretakingOverviewController({
           }
           detailBox.append(ul);
         }
-        cardEl.append(detailBox);
+        if (integrated) {
+          detailBox.classList.add('health-axis-detail');
+          detailBox.setAttribute('role','status');
+          detailSlot.append(detailBox);
+        } else cardEl.append(detailBox);
       }
     }
 
     return cardEl;
   }
 
-  function renderTrendCard(data) {
+  function renderTrendCard(data, integrated, radarDims) {
     const cardEl = element('section', '', 'overview-card');
     const head = element('div', '', 'overview-card-head');
-    const trend = Array.isArray(data.trend) ? data.trend : [];
-    head.append(element('h3', '历史健康趋势'), element('span', `最近 ${trend.length} 次评估`, 'muted'));
+    const trend = Array.isArray(data.trend) ? data.trend.slice(-12) : [];
+    const dimension = integrated && radarDims.find(d => d.key === state.selectedDimension);
+    const heading = dimension ? dimension.name + '趋势' : '历史健康趋势';
+    head.append(element('h3', heading), element('span', `最近 ${trend.length} 次评估`, 'muted'));
     cardEl.append(head);
+    if (integrated) {
+      cardEl.classList.add('health-trend-card');
+      const series = dimension ? trend.map(r => ({...r, overall_score:r.dim_scores?.[dimension.key] ?? null})) : trend;
+      const values = series.map(r => clampScore(r.overall_score));
+      const known = values.filter(n => n !== null);
+      if (!known.length) {
+        cardEl.append(element('p', dimension ? '该维度暂无评分，获得有效评估后将显示趋势。' : '完成首次评估后，这里会显示最近 12 次健康度变化。', 'health-trend-empty'));
+        return cardEl;
+      }
+      const latest = values.at(-1), previous = values.at(-2);
+      const score = element('div','','health-latest');
+      score.append(element('strong', String(latest ?? '未知')),element('span', latest === null ? '最近一次未评分' : '分'));
+      if (latest != null && previous != null) {
+        const diff = latest - previous;
+        score.append(element('span',diff ? `较上次 ${diff > 0 ? '+' : ''}${diff}` : '与上次持平',
+          diff > 0 ? 'health-up' : diff < 0 ? 'health-down' : ''));
+      }
+      const target = clampScore(dimension?.target_score);
+      if (target !== null) score.append(element('span', '目标 ' + target, 'health-trend-target'));
+      const chart = element('div', '', 'health-trend-plot');
+      chart.append(renderHealthTrendSvg(series, { detailed: true, target, width:400, height:178, padLeft:32, padRight:22, padTop:23, padBottom:28, heading }));
+      const stats = element('div','','health-trend-summary');
+      for (const [label,n] of [['最低分',Math.min(...known)],['平均分',roundCoord(known.reduce((a,b) => a+b,0)/known.length)],['最高分',Math.max(...known)]]) {
+        const item = element('span',label);
+        item.append(element('b',String(n)));
+        stats.append(item);
+      }
+      cardEl.append(score,chart,stats);
+      return cardEl;
+    }
 
     if (!trend.length) {
       cardEl.append(element('p', '完成评估后将在此展示最近 12 次综合健康度变化趋势。', 'muted'));
@@ -1256,10 +1400,16 @@ function createCaretakingOverviewController({
         item.append(element('p', `剩余缺口：${goal.remaining_gaps.slice(0, 2).join('；')}`, 'overview-item-suggestion'));
       }
 
-      // Linked Issues / PRs
-      if (Array.isArray(goal.links) && goal.links.length) {
+      const taskLinks = (goal.links || []).filter(l => l.object_type === 'task');
+      if (taskLinks.length) {
+        const tasks = element('div', '', 'goal-task-list');
+        tasks.append(element('strong', '关联任务 · ' + taskLinks.length), ...taskLinks.map(renderLinkedTask));
+        item.append(tasks);
+      }
+      const githubLinks = (goal.links || []).filter(l => l.object_type !== 'task');
+      if (githubLinks.length) {
         const linksWrap = element('div', '', 'overview-goal-links');
-        for (const l of goal.links) {
+        for (const l of githubLinks) {
           const href = caretakingGithubObjectUrl(repoName, l.object_type, l.object_ref);
           const labelText = `${formatLinkLabel(l)}（${CARETAKING_LINK_SOURCE_LABELS[l.source] || l.source}）`;
           const pill = href ? link(href, labelText, 'overview-link-pill') : element('span', labelText, 'overview-link-pill');
@@ -1271,6 +1421,11 @@ function createCaretakingOverviewController({
 
       // Goal actions & #1123 Management Assistant Issue CTA
       const actions = element('div', '', 'overview-item-actions');
+      if (perms.can_write_tasks && goal.status === 'active') {
+        const createTask = button('创建任务', () => void prepareGoalTask(goal, createTask), 'btn-primary');
+        createTask.dataset.action = 'goal-new-task';
+        actions.append(createTask);
+      }
       const openIssue = goal.open_issue_link;
       if (openIssue) {
         const issueHref = caretakingGithubObjectUrl(repoName, 'issue', openIssue.object_ref);
@@ -1279,17 +1434,12 @@ function createCaretakingOverviewController({
           : element('span', `已关联 Issue #${openIssue.object_ref}`, 'overview-link-pill');
         viewIssueEl.dataset.testid = `goal-linked-issue-${goal.id}`;
         actions.append(viewIssueEl);
-        if (perms.can_write_tasks && typeof openManagementRequest === 'function') {
-          const anotherBtn = button('让管理助手另建 Issue', () => {
-            void openManagementRequest(repositoryId, buildCaretakingIssuePrompt(goal, repoName));
-          }, 'quiet');
-          anotherBtn.dataset.action = 'goal-create-issue';
-          actions.append(anotherBtn);
-        }
-      } else if (perms.can_write_tasks && typeof openManagementRequest === 'function') {
-        const createIssueBtn = button('让管理助手创建 Issue', () => {
+      }
+      if (perms.can_write_tasks && typeof openManagementRequest === 'function') {
+        const createIssueBtn = button(openIssue ? '另建 GitHub Issue' : '创建 GitHub Issue', () => {
           void openManagementRequest(repositoryId, buildCaretakingIssuePrompt(goal, repoName));
         }, 'quiet');
+        createIssueBtn.title = '在管理助手中预填请求，发送后查重并创建或关联 GitHub Issue';
         createIssueBtn.dataset.action = 'goal-create-issue';
         actions.append(createIssueBtn);
       }
@@ -1318,7 +1468,9 @@ function createCaretakingOverviewController({
         } else if (goal.status === 'achieved') {
           actions.append(button('归档', () => void handleGoalStatus(goal, 'archived'), 'quiet'));
         }
-        actions.append(button('删除', () => void handleDeleteGoal(goal), 'btn-text'));
+        const more = element('details', '', 'goal-more');
+        more.append(element('summary', '更多 ⋯'), button('删除目标', () => void handleDeleteGoal(goal), 'btn-text'));
+        actions.append(more);
       }
       item.append(actions);
 
@@ -1354,7 +1506,15 @@ function createCaretakingOverviewController({
     const grid = element('div', '', 'overview-main-grid');
     grid.classList.add('desk-health-grid');
     const leftCol = element('div', '', 'overview-col');
-    leftCol.append(renderRadarCard(state.data), renderTrendCard(state.data), renderFindingsCard(state.data));
+    const integrated = document.body.classList.contains('desk');
+    const details = document.createDocumentFragment();
+    const radarDims = getRadarDimensions(state.data);
+    leftCol.append(
+      renderRadarCard(radarDims, integrated ? details : null),
+      renderTrendCard(state.data, integrated, radarDims),
+      details,
+      renderFindingsCard(state.data),
+    );
 
     const rightCol = element('div', '', 'overview-col');
     rightCol.append(renderGoalsCard(state.data));

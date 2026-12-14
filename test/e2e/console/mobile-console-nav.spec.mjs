@@ -54,14 +54,36 @@ test('390px 底栏是四个稳定目的地，各自至少 44px 并标明当前�
   } finally { await h.stop(); }
 });
 
-test('767px 是真实断点：767 仍是移动底栏，768 回到桌面侧栏', async ({ page }) => {
+test('工作台在 471–767 像素使用单侧栏，保留项目范围和待处理数量', async ({ page }) => {
   const { h, password } = await fixture();
   try {
     await page.setViewportSize({ width: 767, height: 900 });
-    await login(page, h, password);
-    await expect(page.locator('#console-mobile-nav')).toBeVisible();
+    h.store.run("INSERT INTO tasks(id,repository_id,kind,status,summary) VALUES('mobile-rail','101','task.request','paused','例行评估')");
+    await login(page, h, password, '#/projects/101/overview');
+    const rail = page.locator('#desk-rail'), bottom = page.locator('#console-mobile-nav');
+    for (const width of [767, 599, 471]) {
+      await page.setViewportSize({width, height:740});
+      await expect(bottom).toBeHidden();
+      await expect(rail).toBeVisible();
+      await expect(rail.locator('[data-module=inbox]')).toHaveAttribute('data-waiting','1');
+      await expect(rail.locator('[data-module=costs]')).toHaveAttribute('href','#/projects/101/costs');
+      await expect(page.locator('#console-sidebar')).toBeHidden();
+    }
+    await rail.locator('[data-module=inbox]').click();
+    await expect(page.locator('.console-inbox')).toContainText('例行评估');
+    await page.setViewportSize({width:470,height:740});
+    await expect(rail).toBeHidden();
+    await expect(bottom).toBeVisible();
     await expect(destinations(page)).toHaveCount(4);
-    await expect(page.locator('#console-sidebar')).toBeHidden();
+    await page.setViewportSize({width:599,height:740});
+    await page.locator('#console-account').click();
+    await page.locator('#desk-mobile-switch').click();
+    await expect(bottom).toBeVisible();
+    await expect(rail).toBeHidden();
+    await page.locator('#console-account').click();
+    await page.locator('#desk-mobile-switch').click();
+    await expect(rail).toBeVisible();
+    await expect(bottom).toBeHidden();
     await page.setViewportSize({ width: 768, height: 900 });
     await page.goto(h.admin + '/#/inbox');
     await expect(page.locator('#console-mobile-nav')).toBeHidden();
@@ -257,13 +279,13 @@ test('320/390/767 与矮窗无横向溢出，聚焦控件不被底栏遮挡', as
     for (const [width, height] of [[320, 640], [390, 844], [767, 900], [390, 480], [767, 360]]) {
       await page.setViewportSize({ width, height });
       await page.goto(h.admin + '/#/costs');
-      await expect(page.locator('#console-mobile-nav')).toBeVisible();
+      await expect(page.locator(width > 470 ? '#desk-rail' : '#console-mobile-nav')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       // The bar reserves safe-area space and never sits on top of the control the reader is typing in.
       const focusable = page.getByLabel('开始日期（本地）', { exact: true });
       await focusable.focus();
       const clear = await focusable.evaluate((el, bar) => {
-        const box = el.getBoundingClientRect(), top = document.querySelector(bar).getBoundingClientRect().top;
+        const box = el.getBoundingClientRect(), top = document.querySelector(bar).getBoundingClientRect().top || innerHeight;
         const hit = document.elementFromPoint(box.left + Math.min(8, box.width / 2), box.top + box.height / 2);
         return { aboveBar: box.bottom <= top + 1, hit: !!hit && (el === hit || el.contains(hit)) };
       }, '#console-mobile-nav');

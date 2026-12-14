@@ -99,6 +99,18 @@ export function resolveBoundCaretakingSchedule(store: Store, repositoryId: strin
   };
 }
 
+// Goal links can contain arbitrary refs. Only expose task state resolved in the current project.
+function goalTaskStatuses(store: Store, user: Actor, repositoryId: string) {
+  if (!canCapability(user, repositoryId, 'tasks.read')) return [];
+  return store.all(
+    `SELECT DISTINCT t.id, t.status
+       FROM project_caretaking_goal_links l
+       JOIN tasks t ON t.repository_id=l.repository_id AND t.id=l.object_ref
+      WHERE l.repository_id=? AND l.object_type='task'`,
+    repositoryId,
+  );
+}
+
 export function buildLiveCapacitySummary(store: Store, repositoryId: string) {
   const counts = store.get(
     `SELECT
@@ -387,6 +399,7 @@ export function overviewApi(
     const view = buildRepositoryOverview(store, repoId);
     return {
       ...view,
+      goal_tasks: goalTaskStatuses(store, user, repoId),
       permissions: {
         can_write_tasks: canCapability(user, repoId, 'tasks.write'),
         can_configure: canCapability(user, repoId, 'config.write'),
@@ -396,7 +409,7 @@ export function overviewApi(
 
   // 2. GET /api/repositories/:id/overview/status (zero disk JSON IO lightweight poll)
   if (sub === 'status' && method === 'GET') {
-    return buildOverviewStatus(store, repoId);
+    return { ...buildOverviewStatus(store, repoId), goal_tasks: goalTaskStatuses(store, user, repoId) } as unknown as Json;
   }
 
   // 3. GET /api/repositories/:id/overview/runs

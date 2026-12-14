@@ -252,7 +252,6 @@ function syncConsoleShell() {
   syncConsoleScope();
   const consoleProject = consoleScope(), repo = repositories.find(r => String(r.id) === consoleProject);
   syncConsoleNavigation(repo);
-  if (repo || !consoleProject) syncAttentionBadge(repo?.id);
   if (typeof syncManagementScope === 'function') syncManagementScope();
   syncScopePicker();
   const personal = !project && personalPage(), platform = tab === 'settings' && !personal;
@@ -313,6 +312,7 @@ function syncConsoleShell() {
   $('console-section-region').hidden = !sectionPicker.options.length;
   syncConsoleMobileCurrent();
   if (typeof syncDesk === 'function') syncDesk(repo, project, platform, personal);
+  if (repo || !consoleProject) syncAttentionBadge(repo?.id);
   $('console-sidebar').classList.toggle('console-platform', platform);
   syncConsoleHeaderHeight();
 }
@@ -346,6 +346,11 @@ function updateConsoleAssistant() {
   if (unread) link.dataset.unread = '1'; else delete link.dataset.unread;
   link.setAttribute('aria-label', '助手' + (running ? ' · 正在处理' : unread ? ' · 未读' : ''));
   link.classList.toggle('console-nav-busy', running);
+  const assistant = document.querySelector('#desk-rail [data-module="assistant"]');
+  if (assistant) {
+    assistant.classList.toggle('desk-attention', running || unread);
+    assistant.setAttribute('aria-label', running || unread ? link.getAttribute('aria-label') : t('nav.assistant'));
+  }
   syncConsoleMobileCurrent();
 }
 async function renderConsoleInbox(request) {
@@ -459,9 +464,11 @@ consoleIcon.shapes = {
   webhook: [['circle', { cx: '6.5', cy: '12', r: '2.4' }], ['circle', { cx: '17.5', cy: '6.5', r: '2.4' }], ['circle', { cx: '17.5', cy: '17.5', r: '2.4' }], ['path', { d: 'M8.7 11.1 15.3 7.5' }], ['path', { d: 'M8.7 12.9 15.3 16.5' }]],
   user: [['circle', { cx: '12', cy: '8', r: '3.2' }], ['path', { d: 'M5 19.5c0-3.3 3.1-5.7 7-5.7s7 2.4 7 5.7' }]],
   users: [['circle', { cx: '9', cy: '8', r: '2.8' }], ['path', { d: 'M3.5 19c0-2.9 2.5-5 5.5-5s5.5 2.1 5.5 5' }], ['circle', { cx: '16.5', cy: '8.5', r: '2.3' }], ['path', { d: 'M15 14.2c2.4.4 4.5 2.1 4.5 4.8' }]],
-  gear: [['circle', { cx: '12', cy: '12', r: '3' }], ['path', { d: 'M12 3.5v2.2M12 18.3v2.2M4.9 6.5l1.6 1.6M17.5 15.9l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.5l1.6-1.6M17.5 8.1l1.6-1.6' }]],
+  gear: [['path', { d: 'M4 6h8m4 0h4M4 12h3m4 0h9M4 18h10m4 0h2M12 4v4M7 10v4M14 16v4' }]],
   plus: [['rect', { x: '4', y: '4', width: '16', height: '16', rx: '2' }], ['path', { d: 'M12 8v8M8 12h8' }]],
   badge: [['path', { d: 'M7 4.5h10a1.5 1.5 0 0 1 1.5 1.5v10.2l-6.5 4-6.5-4V6A1.5 1.5 0 0 1 7 4.5z' }], ['circle', { cx: '12', cy: '10', r: '2.1' }], ['path', { d: 'M8.8 16c.7-1.3 1.9-2 3.2-2s2.5.7 3.2 2' }]],
+  terminal: [['rect', { x: '3', y: '4', width: '18', height: '16', rx: '1' }], ['path', { d: 'm6 9 3 3-3 3m6 0h5' }]],
+  check: [['path', { d: 'm5 12 4 4L19 6' }]],
   plug: [['path', { d: 'M9 7V3M15 7V3' }], ['path', { d: 'M8 7h8v5.5a4 4 0 0 1-3 3.87V21h-2v-4.63A4 4 0 0 1 8 12.5z' }]],
   drive: [['rect', { x: '3.5', y: '6', width: '17', height: '12', rx: '2' }], ['path', { d: 'M3.5 13h17' }], ['circle', { cx: '16.5', cy: '16', r: '1' }]],
   package: [['path', { d: 'M4.5 8.5 12 4.5l7.5 4V16.5L12 20.5 4.5 16.5z' }], ['path', { d: 'M12 20.5v-8' }], ['path', { d: 'M4.5 8.5 12 12.5l7.5-4' }]],
@@ -525,8 +532,9 @@ function consoleIconName(href) {
 let attentionRequest;
 function syncAttentionBadge(repo, force = false) {
   const key = me ? JSON.stringify([me.id, repo || '', location.hash]) : '';
-  const links = [$('console-inbox-link'), document.querySelector('#console-mobile-nav [data-page="inbox"]')].filter(Boolean);
   const paint = n => {
+    const links = [$('console-inbox-link'), document.querySelector('#console-mobile-nav [data-page="inbox"]'),
+      document.querySelector('#desk-rail [data-module="inbox"]')].filter(Boolean);
     for (const link of links) {
       if (n > 0) {
         link.setAttribute('aria-label', t('nav.inbox'));

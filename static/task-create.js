@@ -71,6 +71,9 @@ async function renderNewTask(request) {
   set.append(note(t('taskCreate.note_pr_permissions')));
   const submit = element('button', t('taskCreate.submit')); submit.type = 'submit'; submit.disabled = true;
   const feedback = element('div', '', 'task-create-feedback'); feedback.setAttribute('role', 'alert');
+  if (draft.originGoal) {
+    form.append(note('来源目标 · ' + draft.originGoal.title + '。提交后会自动关联到这个目标。'));
+  }
   form.append(set, feedback, submit);
   const context = card(t('taskCreate.context_title')), contextBody = element('div'), reload = button(t('taskCreate.context_reload'), () => void readContext(), 'quiet');
   context.setAttribute('role', 'region'); context.setAttribute('aria-label', t('taskCreate.context_title'));
@@ -100,6 +103,34 @@ async function renderNewTask(request) {
       if (!revoked(err)) contextBody.replaceChildren(consoleState(t('taskCreate.context_failed'), taskCreationRequestError(err), { tone: 'error' }));
     } finally { if (alive() && version === contextVersion) sync(); }
   }
+  // Only a confirmed task ID may be linked. Retrying this step never resubmits task.create.
+  async function linkCreatedTask() {
+    const origin = draft.originGoal, receipt = draft.receipt;
+    if (!origin || receipt?.state !== 'succeeded' || !receipt.result?.id || draft.linked || draft.linking) return;
+    const current = () => me?.id === owner && taskCreationDrafts.get(id) === draft;
+    if (!current()) return;
+    draft.linking = true;
+    draft.linkError = '';
+    draft.update?.();
+    try {
+      const path = '/api/repositories/' + encodeURIComponent(id) + '/overview/goals/' + encodeURIComponent(origin.id);
+      const detail = await api(path);
+      if (!current()) return;
+      const taskId = receipt.result.id;
+      if (!detail.links.some(l => l.object_type === 'task' && l.object_ref === taskId)) {
+        await api(path + '/links', 'POST', {
+          action: 'link', object_type: 'task', object_ref: taskId, object_title: draft.goal.trim().slice(0, 200),
+          expected_revision: detail.goal.revision,
+        });
+      }
+      draft.linked = true;
+    } catch (err) {
+      draft.linkError = taskCreationRequestError(err);
+    } finally {
+      draft.linking = false;
+      if (current()) draft.update?.();
+    }
+  }
   function showReceipt() {
     receiptBox.replaceChildren();
     const receipt = draft.receipt;
@@ -115,10 +146,19 @@ async function renderNewTask(request) {
     const created = receipt.state === 'succeeded' && typeof receipt.result?.id === 'string';
     receiptBox.append(element('h2', receipt.state === 'succeeded' && !created ? t('taskCreate.command_complete') : names[receipt.state] || t('taskCreate.command_status', { state: receipt.state })),
       note(t('taskCreate.receipt_id', { id: receipt.id })));
-    if (receipt.state === 'succeeded' && typeof receipt.result?.id === 'string') {
+    if (created) {
+      if (draft.originGoal) {
+        const label = '「' + draft.originGoal.title + '」';
+        if (draft.linked) {
+          receiptBox.append(note('已关联目标' + label), consoleLink('#/projects/' + id + '/overview?goal=' + encodeURIComponent(draft.originGoal.id), '返回目标查看进度'));
+        } else if (draft.linkError) {
+          receiptBox.append(note('任务已创建，但关联目标失败。' + draft.linkError), button('重试关联', () => void linkCreatedTask(), 'quiet'));
+        } else receiptBox.append(note('正在关联目标' + label + '…'));
+      }
       receiptBox.append(note(t('taskCreate.task_id', { id: receipt.result.id })), button(t('taskCreate.view_task'), async () => {
         try { await openTask(receipt.result.id); } catch (err) { if (alive()) feedback.textContent = taskCreationRequestError(err); }
-      }), button(t('taskCreate.another_task'), () => { taskCreationDrafts.delete(id); void renderNewTask(++renderVersion); }, 'quiet'));
+      }));
+      if (!draft.linking) receiptBox.append(button(t('taskCreate.another_task'), () => { taskCreationDrafts.delete(id); void renderNewTask(++renderVersion); }, 'quiet'));
     } else if (receipt.state === 'failed' || receipt.state === 'rejected') {
       receiptBox.append(note(taskCreationError(receipt.result?.error || receipt.state)), button(t('taskCreate.back_to_draft'), async () => {
         draft.envelope = null; draft.receipt = null; draft.uncertain = false; feedback.replaceChildren(); showReceipt(); await readContext();
@@ -127,7 +167,7 @@ async function renderNewTask(request) {
       receiptBox.append(note(t('taskCreate.receipt_unconfirmed')));
       const refresh = button(t('taskCreate.refresh_receipt'), async () => {
         refresh.disabled = true;
-        try { const result = await api('/api/management/commands/' + receipt.id); draft.receipt = result; if (alive()) showReceipt(); }
+        try { const result = await api('/api/management/commands/' + receipt.id); draft.receipt = result; await linkCreatedTask(); if (alive()) showReceipt(); }
         catch (err) { if (alive() && !revoked(err)) feedback.textContent = taskCreationRequestError(err); }
         finally { refresh.disabled = false; }
       }, 'quiet'); receiptBox.append(refresh);
@@ -141,6 +181,7 @@ async function renderNewTask(request) {
     try {
       draft.receipt = await api('/api/management/commands', 'POST', draft.envelope);
       draft.error = '';
+      await linkCreatedTask();
     } catch (err) {
       // A definitive pre-command rejection permits editing. An uncertain earlier attempt keeps its original key.
       if (!replay && err.status >= 400 && err.status < 500 && !/idempotency_conflict/.test(err.message)) {
@@ -168,22 +209,48 @@ async function renderNewTask(request) {
 }
 
 function newFindingTask(repositoryId, finding) {
+  startOverviewTask(repositoryId, {
+    request: [finding.title, finding.detail, finding.suggestion].filter(Boolean).join('\n'),
+    goal: finding.title, scope: (finding.evidence || []).map(item => item.ref).filter(Boolean).join('\n') || '当前仓库',
+    criteria: finding.suggestion || '核对改进结果并提交验证依据',
+  });
+}
+
+function newRoadmapTask(repositoryId, detail) {
+  const { goal, definition, latest_assessment: assessment } = detail;
+  const gaps = (assessment?.remaining_gaps || []).filter(Boolean);
+  const criteria = definition.criteria?.length ? definition.criteria : gaps;
+  startOverviewTask(repositoryId, {
+    originGoal: { id: goal.id, title: goal.title },
+    request: [goal.title, definition.description, goal.latest_summary,
+      gaps.length && '剩余缺口：' + gaps.join('；'), goal.target_date && '目标日：' + goal.target_date,
+    ].filter(Boolean).join('\n'),
+    goal: goal.title,
+    scope: gaps.join('\n') || definition.description || goal.title,
+    criteria: criteria.join('\n') || '验证「' + goal.title + '」的完成情况，提交可复核的结果和依据。',
+  });
+}
+
+function startOverviewTask(repositoryId, fields) {
   const id = String(repositoryId);
   if (taskCreationOwner !== me.id) resetTaskCreation();
   taskCreationOwner = me.id;
   const existing = taskCreationDrafts.get(id);
-  if (existing && (existing.envelope || existing.sending || existing.receipt || [existing.request, existing.scope, existing.goal, existing.criteria].some(Boolean))) {
-    confirmDialog({
-      title: '已有任务草稿或回执',
-      body: ['先查看当前草稿或回执，完成处理后再从这条建议创建任务。'],
-      action: '打开已有内容', run: async () => { location.hash = consolePageAddress('new-task', id); }
-    });
+  const open = () => { location.hash = consolePageAddress('new-task', id); };
+  const start = () => {
+    taskCreationDrafts.set(id, { ...fields, endpoint: 'report', envelope: null, receipt: null, sending: false });
+    open();
+  };
+  if (existing?.sending || existing?.linking || (existing?.envelope &&
+      !(existing.receipt?.state === 'succeeded' && (!existing.originGoal || existing.linked)))) {
+    confirmDialog({ title: '已有任务待确认', body: ['请先核对上一次提交的回执或目标关联。'], action: '查看回执', run: open });
     return;
   }
-  taskCreationDrafts.set(id, {
-    request: [finding.title, finding.detail, finding.suggestion].filter(Boolean).join('\n'),
-    goal: finding.title, scope: (finding.evidence || []).map(item => item.ref).filter(Boolean).join('\n') || '当前仓库',
-    criteria: finding.suggestion || '核对改进结果并提交验证依据', endpoint:'report', envelope:null, receipt:null, sending:false
-  });
-  location.hash = consolePageAddress('new-task',id);
+  if (existing && !existing.receipt && [existing.request, existing.scope, existing.goal, existing.criteria].some(Boolean)) {
+    if (fields.originGoal && existing.originGoal?.id === fields.originGoal.id) return open();
+    confirmDialog({ title: '已有未提交的任务草稿', body: ['继续将替换本项目的草稿。取消后可从「新建任务」继续编辑原草稿。'],
+      action: '替换草稿', run: start });
+    return;
+  }
+  start();
 }

@@ -167,8 +167,10 @@ function computeTrendGeometry(trend, options = {}) {
   }
   if (current.length) segments.push(current);
 
-  const guides = [100, 80, 50, 0].map(value => ({
+  const target = options.detailed ? clampScore(options.target) : 80;
+  const guides = [...new Set([100, target, 50, 0])].filter(value => value !== null).map(value => ({
     value,
+    isTarget: value === target,
     y: roundCoord(padTop + ((100 - value) / 100) * plotH),
   }));
 
@@ -192,7 +194,9 @@ function renderHealthRadarSvg(dimensions, options = {}) {
 
   const svg = svgEl('svg', {
     class: 'overview-radar-svg',
-    viewBox: `0 0 ${geom.width} ${geom.height}`,
+    viewBox: options.externalLabels
+      ? `${geom.cx - geom.radius} ${geom.cy - geom.radius - 8} ${geom.radius * 2} ${geom.radius * 2 + 16}`
+      : `0 0 ${geom.width} ${geom.height}`,
     role: 'img',
     'aria-label': '仓库六维工程健康度雷达图',
   });
@@ -248,9 +252,9 @@ function renderHealthRadarSvg(dimensions, options = {}) {
     const isUnknown = axis.score === null;
     const axisGroup = svgEl('g', {
       class: `radar-axis-node${isSelected ? ' is-selected' : ''}${isUnknown ? ' is-unknown' : ''}`,
-      tabindex: onSelect ? '0' : undefined,
-      role: onSelect ? 'button' : undefined,
-      'aria-pressed': onSelect ? String(isSelected) : undefined,
+      tabindex: onSelect && !options.externalLabels ? '0' : undefined,
+      role: onSelect && !options.externalLabels ? 'button' : undefined,
+      'aria-pressed': onSelect && !options.externalLabels ? String(isSelected) : undefined,
       'aria-label': `${axis.name}：${isUnknown ? '未知' : `${axis.score} 分`}，目标 ${axis.targetScore} 分`,
     });
     axisGroup.dataset.radarDimension = axis.key;
@@ -282,6 +286,13 @@ function renderHealthRadarSvg(dimensions, options = {}) {
       }));
     }
 
+    if (options.externalLabels) {
+      axisGroup.append(svgEl('circle', {
+        cx: axis.scoreX ?? axis.unknownX, cy: axis.scoreY ?? axis.unknownY, r: 12, fill:'transparent',
+      }));
+      markersGroup.append(axisGroup);
+      continue;
+    }
     const labelText = svgEl('text', {
       x: axis.labelX,
       y: axis.labelY - 4,
@@ -312,24 +323,44 @@ function renderHealthTrendSvg(trend, options = {}) {
     class: 'overview-trend-svg',
     viewBox: `0 0 ${geom.width} ${geom.height}`,
     role: 'img',
-    'aria-label': '最近 12 次综合健康度趋势图',
+    'aria-label': options.heading || '最近 12 次综合健康度趋势图',
   });
   svg.dataset.testid = 'caretaking-health-trend';
 
   const titleEl = svgEl('title');
   const knownCount = geom.points.filter(p => p.score !== null).length;
   titleEl.textContent = knownCount
-    ? `近 ${geom.points.length} 次评估综合分趋势，最新 ${geom.points.at(-1)?.score ?? '未知'} 分`
+    ? `近 ${geom.points.length} 次${options.heading || '评估综合分趋势'}，最新评分 ${geom.points.at(-1)?.score ?? '未知'}`
     : '暂无历史评估趋势';
   svg.append(titleEl);
 
+  if (options.detailed) {
+    const gradient = svgEl('linearGradient',{ id:'health-trend-shade',x1:0,x2:0,y1:0,y2:1 });
+    gradient.append(svgEl('stop',{offset:'0%', 'stop-opacity':0.17}),svgEl('stop',{offset:'100%', 'stop-opacity':0.01}));
+    const defs = svgEl('defs');
+    defs.append(gradient); svg.append(defs);
+    const bottom = geom.height - geom.padBottom;
+    for (const segment of geom.segments) {
+      if (segment.length < 2) continue;
+      const line = segment.map(p => `${p.x},${p.y}`).join(' ');
+      svg.append(svgEl('polygon',{class:'health-trend-area',points:`${segment[0].x},${bottom} ${line} ${segment.at(-1).x},${bottom}`}));
+    }
+    const stride = Math.ceil(geom.points.length / 5);
+    geom.points.forEach((pt,i) => {
+      const remaining = geom.points.length - 1 - i;
+      if (!pt.evaluated_at || (remaining && (i % stride || remaining < stride))) return;
+      const tick = svgEl('text',{x:pt.x,y:geom.height - 5,'text-anchor':'middle',class:'trend-tick'});
+      tick.textContent = pt.evaluated_at.slice(5,10).replace('-','/');
+      svg.append(tick);
+    });
+  }
   for (const guide of geom.guides) {
     svg.append(svgEl('line', {
       x1: geom.padLeft,
       y1: guide.y,
       x2: geom.width - geom.padRight,
       y2: guide.y,
-      class: guide.value === 80 ? 'trend-guide trend-guide-target' : 'trend-guide',
+      class: guide.isTarget ? 'trend-guide trend-guide-target' : 'trend-guide',
     }));
     if (guide.value === 100 || guide.value === 50 || guide.value === 0) {
       const tick = svgEl('text', {
@@ -365,6 +396,11 @@ function renderHealthTrendSvg(trend, options = {}) {
     tip.textContent = `${pt.evaluated_at ? pt.evaluated_at.slice(0, 10) : pt.run_id}：${pt.score} 分`;
     dot.append(tip);
     svg.append(dot);
+    if (options.detailed) {
+      const label = svgEl('text',{ x:pt.x, y:pt.y - 10, 'text-anchor':'middle', class:'health-trend-score' });
+      label.textContent = String(pt.score);
+      svg.append(label);
+    }
   }
 
   return svg;

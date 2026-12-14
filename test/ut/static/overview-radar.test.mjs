@@ -68,6 +68,9 @@ test('computeRadarGeometry computes 6 axes, L1-L5 rings, target baseline, and om
 test('computeTrendGeometry scales 0, 1, and multi-run series and splits segments across null overall scores', () => {
   const { computeTrendGeometry } = loadOverviewModule();
   assert.equal(computeTrendGeometry([]).segments.length, 0);
+  assert.equal(computeTrendGeometry([], { detailed: true }).guides.some(g => g.isTarget), false);
+  const dimension = computeTrendGeometry([], { detailed: true, target: 85 });
+  assert.equal(dimension.guides.find(g => g.isTarget).value, 85);
 
   const single = computeTrendGeometry([{ run_id: 'r1', evaluated_at: '2026-12-01T00:00:00Z', overall_score: 80 }]);
   assert.equal(single.points.length, 1);

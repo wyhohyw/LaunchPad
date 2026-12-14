@@ -31,6 +31,10 @@
 .feishu-metric strong { font-size: var(--font-size-5); }
 .feishu-metric small { color: var(--color-text-muted); overflow-wrap: anywhere; }
 .feishu-summary-row { padding: var(--space-4) 0; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.project-feishu { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.project-feishu > .side-card { margin: 0; min-width: 0; }
+.project-feishu > .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-feishu select { max-width: 100%; }
 .feishu-top-bar:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
 .feishu-top-bar > p { margin: 0; }
 .feishu-assistant-fieldset { display: grid; gap: var(--space-3); margin: var(--space-3) 0; min-width: 0; }

@@ -673,6 +673,45 @@ async function renderFeishuWizard(panel, data, id, step, request) {
   body.append(doneActions);
 }
 
+async function renderFeishuProjectIndex(panel, request) {
+  const section = settingsCard('项目群聊');
+  const body = element('div', '', 'feishu-binding-list');
+  const filter = input('feishu_project_search', '', { type: 'search', placeholder: '按仓库名称筛选' });
+  filter.setAttribute('aria-label', '筛选飞书项目');
+  filter.hidden = true;
+  section.append(filter, body);
+  panel.append(section);
+  const live = () => request === renderVersion && panel.contains(section);
+  const load = async () => {
+    body.replaceChildren(note('正在读取项目群聊…'));
+    try {
+      const data = await api('/api/channels/service-bindings');
+      if (!live()) return;
+      const projects = data.projects.map(project => {
+        const groups = data.bindings.filter(b => b.enabled && feishuCoversProject(b, project));
+        return { project, count: groups.length };
+      });
+      filter.hidden = projects.length <= 6;
+      const show = () => {
+        const q = filter.value.trim().toLowerCase();
+        const rows = projects.filter(({ project }) => project.full_name.toLowerCase().includes(q)).map(({ project, count }) => {
+          const row = element('div', '', 'feishu-row-main');
+          const info = element('div', '', 'feishu-row-info');
+          info.append(element('strong', project.full_name), note(count ? count + ' 个已启用的群绑定' : '暂无启用的群绑定'));
+          row.append(info, channelLink(feishuProjectAddress(project.id), '管理项目群', 'button-link quiet'));
+          return row;
+        });
+        body.replaceChildren(...(rows.length ? rows : [note(q ? '没有匹配的项目。' : '暂无可配置的项目。')]));
+      };
+      filter.oninput = show;
+      show();
+    } catch (err) {
+      if (live()) body.replaceChildren(consoleState('无法读取项目群聊', readErrorText(err), { tone: 'error', retry: load }));
+    }
+  };
+  await load();
+}
+
 async function renderFeishuSetup(panel, request) {
   const data = await api('/api/channels/setup');
   if (request !== renderVersion) return;
@@ -704,4 +743,5 @@ async function renderFeishuSetup(panel, request) {
 
   // 3. Default: clean connector list page.
   renderFeishuList(panel, data, request);
+  if (base === '#/settings/feishu') void renderFeishuProjectIndex(panel, request);
 }

@@ -40,7 +40,11 @@ const settingsCards = {
     const form = element('form', '', 'project-form'), save = element('button', '保存兑换地址'); save.type = 'submit';
     form.append(field('兑换地址', address), note('执行端访问的 HTTPS /external/token 地址，影响全部项目的签名 audience。'), status, save);
     form.addEventListener('submit', async event => { event.preventDefault(); save.disabled = true;
-      try { await api('/api/external/settings', 'PUT', { token_audience: address.value.trim() }); if (request === renderVersion) announceSave(status, '兑换地址已保存。', false); }
+      try { await api('/api/external/settings', 'PUT', { token_audience: address.value.trim() }); if (request === renderVersion) {
+        settings.token_audience = address.value.trim();
+        settingsView?.refreshSummary?.();
+        announceSave(status, '兑换地址已保存。', false);
+      } }
       catch (err) { if (request === renderVersion) announceSave(status, readErrorText(err), true); } finally { save.disabled = false; }
     }); section.append(form); return [section];
   },
@@ -341,9 +345,13 @@ const settingsCards = {
       api('/api/external/settings').catch(err => err?.status === 404 ? { settings: { token_audience: '' } } : Promise.reject(err)),
     ]);
     const view = settingsView = { request, onboarding, accounts: [], models: [] };
-    view.address = liveCard('公网 HTTPS 地址', redraw => addressBody(view, redraw));
-    view.boardOrigin = liveCard('公开看板独立域名', redraw => boardOriginBody(view, redraw));
-    view.tunnel = liveCard('Cloudflare Tunnel', redraw => tunnelBody(view, redraw));
+    const editor = (title, body) => liveCard(title, redraw => {
+      view.refreshSummary?.();
+      return body(view, redraw);
+    });
+    view.address = editor('公网 HTTPS 地址', addressBody);
+    view.boardOrigin = editor('公开看板独立域名', boardOriginBody);
+    view.tunnel = editor('Cloudflare Tunnel', tunnelBody);
     const [externalCard] = await settingsCards.external(request, externalRes);
     const strip = element('div', '', 'settings-action-strip');
     strip.dataset.testid = 'settings-access-onboarding-strip';
@@ -352,6 +360,7 @@ const settingsCards = {
     rerun.dataset.testid = 'settings-rerun-onboarding';
     strip.append(element('p', '需要重新走公网入口、GitHub App、GitHub 登录或首批仓库接入步骤时，可重新打开向导。', 'muted'), rerun);
     strip.classList.add('desk-access');
+    if (document.body?.classList?.contains('desk')) return deskAccessRows(view, strip, externalCard, externalRes.settings);
     return [strip, view.address.section, view.boardOrigin.section, view.tunnel.section, loginAccessCard(view.onboarding.github_login), externalCard];
   },
   // Unified GitHub connections page; single-account detail keeps its own address (#/settings/accounts/:id).

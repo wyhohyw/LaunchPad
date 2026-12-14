@@ -1,3 +1,4 @@
+import { createCaretakingGoal } from '../../../dist/caretaking/index.js';
 import { switchConsoleProject } from '../helpers/console-scope-picker.mjs';
 import { selectLocale } from '../helpers/console-navigation.mjs';
 import { test, expect } from '@playwright/test';
@@ -21,6 +22,44 @@ async function fill(page) {
   await page.getByLabel('验收条件（每行一项）', { exact: true }).fill('每个结论引用原始记录\n未知信息明确标为未知');
 }
 const createCount = f => f.h.store.get("SELECT count(*) n FROM management_commands WHERE operation='task.create'").n;
+
+test('roadmap creates a board task and retries only the link, with status and drill-down after reload', async ({ page }) => {
+  const f = await fixture();
+  try {
+    const { goal } = createCaretakingGoal(f.h.store, '101', 'user:1', {
+      kind: 'milestone', title: '提升夜间回归稳定性', description: '核对夜间回归记录',
+      criteria: ['补齐回归用例', '提交验证结果'],
+    });
+    await login(page, f);
+    await page.goto(f.h.admin + '/#/projects/101/overview');
+    const card = page.locator(`[data-goal-id="${goal.id}"]`);
+    await expect(card.locator('.overview-item-actions button').first()).toHaveText('创建任务');
+    await expect(card.getByRole('button', { name: '创建 GitHub Issue' })).toBeVisible();
+    await card.locator('[data-action="goal-new-task"]').click();
+    await expect(page.locator('.task-create-form [name="goal"]')).toHaveValue(goal.title);
+    await expect(page.locator('.task-create-form [name="criteria"]')).toHaveValue('补齐回归用例\n提交验证结果');
+    expect(createCount(f)).toBe(0);
+    await page.route('**/overview/goals/' + goal.id + '/links', route => route.fulfill({
+      status: 409, json: {error: 'caretaking_goal_revision_conflict'},
+    }), { times: 1 });
+    await page.getByRole('button', {name: '提交任务', exact: true}).click();
+    await page.getByRole('button', {name: '重试关联'}).click();
+    await page.getByRole('link', {name: '返回目标查看进度'}).click();
+    expect(createCount(f)).toBe(1);
+    const id = JSON.parse(f.h.store.get("SELECT result FROM management_commands WHERE operation='task.create'").result).id;
+    const linked = card.locator(`[data-goal-task="${id}"]`);
+    await expect(linked).toContainText(goal.title);
+    await page.reload();
+    await expect(linked).toBeVisible();
+    await expect(linked.locator('[data-goal-task-status]')).toHaveAttribute('data-status', /.+/);
+    f.h.store.run("UPDATE tasks SET status='succeeded' WHERE id=?", id);
+    await expect(linked.locator('[data-goal-task-status]')).toHaveAttribute('data-status', 'succeeded', {timeout: 12000});
+    await page.setViewportSize({width: 390, height: 844});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await linked.click();
+    await expect(page).toHaveURL(f.h.admin + '/#/tasks/' + id);
+  } finally { await f.close(); }
+});
 
 test('the mobile project overview keeps a compact new-task entry and carries the current project into the form', async ({ page }) => {
   const f = await fixture();
