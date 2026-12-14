@@ -217,6 +217,7 @@ function syncConsoleShell() {
   }
   if (!signedIn || consoleOwner !== me.id) {
     $('console-quick')?.close();
+    if (typeof resetDesk === 'function') resetDesk();
     if (typeof resetTaskCreation === 'function') resetTaskCreation();
     if (typeof resetKnowledgeFiles === 'function') resetKnowledgeFiles();
     if (typeof resetScheduleViews === 'function') resetScheduleViews();
@@ -311,6 +312,7 @@ function syncConsoleShell() {
   }
   $('console-section-region').hidden = !sectionPicker.options.length;
   syncConsoleMobileCurrent();
+  if (typeof syncDesk === 'function') syncDesk(repo, project, platform, personal);
   $('console-sidebar').classList.toggle('console-platform', platform);
   syncConsoleHeaderHeight();
 }
@@ -580,9 +582,9 @@ function initQuickSearch(scope, mobileScope) {
       if (match(label)) add(label, consoleIconName(href), () => { location.hash = href; });
     };
     const targets = new Map();
-    if (id) targets.set(consolePageAddress('overview/tasks', id), t('nav.board'));
+    if (id) targets.set(consolePageAddress('overview/tasks?layout=board', id), t('nav.board'));
     targets.set(consolePageAddress('new-task', id), t('nav.new_task').replace(/^[+＋]\s*/, ''));
-    for (const link of document.querySelectorAll('#tabs [data-console-nav], #console-identity-prefs')) {
+    for (const link of document.querySelectorAll('#tabs [data-console-nav], #desk-context .desk-link, #console-identity-prefs')) {
       targets.set(link.getAttribute('href'), link.textContent.trim());
     }
     if (id) for (const [key, title] of visibleProjectSettingsSections()) {

@@ -547,14 +547,18 @@ function workspaceOverview() {
   let routeKey = location.hash, { offset } = parsed;
   const { view: viewMode, group } = parsed;
   const taskParams = new URLSearchParams(routeKey.split('?')[1]);
+  const workbench = typeof deskAnchor === 'function' && document.body?.classList?.contains?.('desk');
+  const reportsMode = workbench && viewMode === 'summary' && taskParams.get('view') === 'reports';
   const scheduledOnly = viewMode === 'tasks' && taskParams.get('trigger') === 'scheduled';
   let searchQuery = viewMode === 'tasks' ? (taskParams.get('q') ?? '').trim().slice(0, 200) : '';
+  const kanban = workbench && viewMode === 'tasks' && taskParams.get('layout') === 'board';
   const size = 10;
   const issueSize = 20;
   const prSize = 20;
   const taskAddress = (key, next = 0, scheduled = scheduledOnly) => {
     const path = key === 'all' && !next ? 'tasks' : key + (next ? '.' + next : '');
     const params = new URLSearchParams();
+    if (kanban) params.set('layout', 'board');
     if (scheduled) params.set('trigger', 'scheduled');
     if (searchQuery) params.set('q', searchQuery);
     return `#/projects/${id}/overview/${path}${params.size ? '?' + params : ''}`;
@@ -581,7 +585,7 @@ function workspaceOverview() {
   const summaryScoreBadge = element('span', '', 'workbench-tab-score');
   summaryScoreBadge.hidden = true;
   summaryTab.append(element('span', '仓库概览'), summaryScoreBadge);
-  if (viewMode === 'summary') summaryTab.setAttribute('aria-current', 'page');
+  if (viewMode === 'summary' && !reportsMode) summaryTab.setAttribute('aria-current', 'page');
 
   const roleTab = element('a', '', 'workbench-tab');
   roleTab.href = `#/projects/${id}/overview/roles`;
@@ -612,6 +616,11 @@ function workspaceOverview() {
   if (viewMode === 'prs') prTab.setAttribute('aria-current', 'page');
 
   viewTabs.append(summaryTab, roleTab, taskTab, issueTab, prTab);
+  if (workbench) {
+    const boardTab = deskAnchor(consolePageAddress('overview/tasks?layout=board',id),t('nav.board'),null,'workbench-tab');
+    if (kanban) { boardTab.setAttribute('aria-current','page'); taskTab.removeAttribute('aria-current'); }
+    viewTabs.insertBefore(boardTab,taskTab);
+  }
 
   const rightBar = element('div', '', 'workbench-right-bar');
   const liveSummary = element('div', '', 'workbench-live-stats');
@@ -702,6 +711,24 @@ function workspaceOverview() {
 
   // Task View Section
   const taskSection = element('section', '', 'workbench-task-section');
+  if (workbench && viewMode === 'tasks') {
+    const switcher = button(kanban ? deskText('列表','List') : deskText('看板','Board'), () => {
+      const url = new URL(location.href);
+      const q = projectQueryParams();
+      if (kanban) q.delete('layout'); else q.set('layout','board');
+      location.hash = url.hash.split('?')[0] + (q.size ? '?'+q : '');
+    }, 'quiet desk-layout');
+    switcher.prepend(consoleIcon(kanban ? 'file' : 'board'));
+    taskToolbar.append(deskSavedViews(id, () => location.hash), switcher);
+    if (kanban) {
+      const more = element('details','','desk-board-options');
+      more.append(element('summary',deskText('项目视图与运行状态','Project views and capacity')));
+      topBar.before(more); more.append(topBar);
+      more.before(newTaskBtn);
+      taskToolbar.append(refresh);
+    }
+    root.classList.toggle('desk-kanban',kanban);
+  }
   taskSection.hidden = viewMode !== 'tasks';
   const taskStatus = note('正在读取完整任务范围…');
   taskStatus.classList.add('workspace-task-status');
@@ -716,6 +743,7 @@ function workspaceOverview() {
   const rows = element('div', '', 'workspace-task-rows');
   const paging = element('nav', '', 'console-inbox-paging');
   paging.setAttribute('aria-label', '总览任务分页');
+  if (kanban) { taskHead.hidden = true; rows.className = 'desk-board'; }
   taskSection.append(taskToolbar, taskStatus, taskHead, rows, paging);
 
   // Issue Auto-Development Progress Section (#1215)
@@ -902,6 +930,10 @@ function workspaceOverview() {
     footer,
   );
 
+  const enhanced = workbench && typeof deskOverview === 'function';
+  const dashboard = viewMode === 'summary' && enhanced
+    ? deskOverview(root,id,reportsMode ? 'reports' : 'overview',taskParams.get('panel') === 'extensions' ? 'extensions' : 'main',alive,err => revoke(err)) : null;
+  if (reportsMode) summarySection.hidden = true;
   let pending = false, lastRoles = null, lastTasks = null, lastIssues = null, lastPrs = null, lastHealth = null;
   let roleSignature = '', signature = '', issueSignature = '', prSignature = '', taskReqSeq = 0, issueReqSeq = 0, prReqSeq = 0;
   let latestIssuesList = [];
@@ -937,9 +969,14 @@ function workspaceOverview() {
       roleStatus.classList.remove('view-error');
       roleStatus.setAttribute('role', 'status');
       newTaskBtn.hidden = board.can_write_tasks === false;
+      const create = document.querySelector('#desk-bar .desk-create');
+      if (create) create.hidden = newTaskBtn.hidden;
+      const shortcut = document.querySelector('#desk-context a[href$="/new-task"]');
+      if (shortcut) shortcut.hidden = newTaskBtn.hidden;
 
       const visibleRoles = (board.roles || []).filter(r => r.enabled);
       roleCountBadge.textContent = String(visibleRoles.length);
+      dashboard?.set('roles',visibleRoles.length);
 
       const activeRoleCount = visibleRoles.filter(r => (r.running || []).some(run => !run.delegated_active)).length;
       const queuedTaskCount = board.project?.queued_tasks ?? 0;
@@ -995,6 +1032,8 @@ function workspaceOverview() {
       const data = await api('/api/tasks?' + params);
       if (!alive() || req !== taskReqSeq) return;
       lastTasks = data.summary.sampled_at;
+      if (dashboard) await dashboard.tasks(data.summary);
+      if (!alive() || req !== taskReqSeq) return;
       taskTotalBadge.textContent = String(data.project_total ?? data.summary.all ?? '—');
       for (const [key, count] of numbers) {
         const val = key === 'completed' ? (data.completed_count ?? 0) : data.summary[key];
@@ -1008,12 +1047,14 @@ function workspaceOverview() {
       scheduledCount.textContent = String((scheduledOnly ? total : data.scheduled_count) ?? '—');
       taskStatus.textContent = `${total} 项任务记录 · ${data.tasks.length ? `显示 ${offset + 1}–${offset + data.tasks.length} 项 · ` : ''}更新于 ${timestamp(lastTasks)}`;
 
-      const nextSignature = JSON.stringify(data.tasks.map(rowKey));
+      const nextSignature = JSON.stringify([data.tasks.map(rowKey),total,data.completed_count,data.summary.active,data.summary.queued,data.summary.attention]);
       if (signature !== nextSignature || !rows.childElementCount) {
         signature = nextSignature;
         const focusedTask = rows.contains(document.activeElement) ? document.activeElement.dataset.attentionTask : null;
         const old = new Map([...rows.children].filter(node => node.dataset.taskId).map(node => [node.dataset.taskId, node]));
-        if (!data.tasks.length) {
+        if (kanban && data.tasks.length) {
+          drawDeskBoard(rows, data, group, id, projectQueryParams());
+        } else if (!data.tasks.length) {
           rows.replaceChildren(consoleState(
             offset ? '本页已没有任务' : (searchQuery ? '没有匹配搜索条件的任务' : '当前范围没有任务'),
             offset ? '任务状态可能已变化，可返回上一页。' : '这里没有匹配的任务记录，不代表环境、CI 或其他范围全部正常。',
@@ -1105,6 +1146,7 @@ function workspaceOverview() {
       const data = await api('/api/board/issues?' + params);
       if (!alive() || req !== issueReqSeq) return;
       lastIssues = data.sampled_at;
+      dashboard?.objects('issues',data.counts);
       if (!issueSearchQuery && !issueIncludeClosed) issueTotalBadge.textContent = String(data.counts?.all ?? '—');
       for (const [key, count] of issueCounts) count.textContent = String(data.counts?.[key] ?? 0);
       if (viewMode !== 'issues') return;
@@ -1195,6 +1237,7 @@ function workspaceOverview() {
       const data = await api('/api/board/prs?' + params);
       if (!alive() || req !== prReqSeq) return;
       lastPrs = data.sampled_at;
+      dashboard?.objects('prs',data.counts);
       if (!prSearchQuery && !prBotOnly && !prIncludeClosed) prTotalBadge.textContent = String(data.counts?.all ?? '—');
       for (const [key, count] of prCounts) count.textContent = String(data.counts?.[key] ?? 0);
       if (viewMode !== 'prs') return;
@@ -1255,9 +1298,9 @@ function workspaceOverview() {
   const publicBoard = viewMode === 'summary'
     ? createOverviewPublicBoard({ repositoryId: id, alive, onRevoke: revoke })
     : null;
-  if (publicBoard) root.insertBefore(publicBoard.section, summarySection);
+  if (publicBoard) root.insertBefore(publicBoard.section, dashboard ? footer : summarySection);
 
-  const summaryCtrl = viewMode === 'summary' && typeof createCaretakingOverviewController === 'function'
+  const summaryCtrl = viewMode === 'summary' && !reportsMode && typeof createCaretakingOverviewController === 'function'
     ? createCaretakingOverviewController({
         repositoryId: id,
         container: summarySection,
@@ -1265,6 +1308,7 @@ function workspaceOverview() {
         onRevoke: revoke,
         onLiveCapacity: applyLiveCapacity,
         onSummaryBadge: text => {
+          dashboard?.set('score',text);
           if (text && text !== '—') {
             summaryScoreBadge.textContent = text;
             summaryScoreBadge.hidden = false;
@@ -1282,7 +1326,12 @@ function workspaceOverview() {
     if (!alive() || pending) return;
     pending = true; refresh.disabled = true;
     try {
-      if (viewMode === 'summary' && summaryCtrl) {
+      if (reportsMode) {
+        if (!initialLoaded || manual) {
+          initialLoaded = true;
+          await Promise.all([publicBoard.load(), loadRoleBoard(), tasks(), loadIssues(), loadPrs(), environment()]);
+        }
+      } else if (viewMode === 'summary' && summaryCtrl) {
         if (!initialLoaded || manual) {
           initialLoaded = true;
           await Promise.all([summaryCtrl.loadFull(), publicBoard.load(), loadRoleBoard(), tasks(), loadIssues(), loadPrs(), environment()]);

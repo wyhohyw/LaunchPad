@@ -64,3 +64,9 @@ PR 进展（`/api/board/prs*`）在聚合 `board_pr_tasks` 的同时，通过 `b
 - **接口协议**：存放在 `model_catalog_overrides.interface_type`，作为供应商设置统一写到全部成员，之后加入的模型继承；`null` 表示「自动」。生效协议由 `modelProtocol()`（`src/models/catalog.ts`）按「手动 → URL 后缀 → 目录 → 默认」解析（OpenAI 官方地址上的 codex 模型默认 Responses，来源仍记为默认）；手动协议同时决定自动的 `auth_header`（Anthropic Messages 用 `x-api-key`，其余用 `bearer`），目录给出的头只在协议为自动时使用。`GET /api/models` 返回 `protocol`（生效值、来源和手动设置）和 `protocol.inferred`（「自动」会得到的结果），`endpoints` 按生效协议给出真实请求地址。单个模型的 `PATCH /api/models/:id` 不接受 `api_url` 和 `interface_type`，`POST /api/models` 也不加入已有供应商，所以一个供应商始终只有一个地址和一个协议。名称唯一性在写事务内检查：一个供应商有多行模型，数据库唯一索引无法表达「每个名称一个供应商」。
 - **探测与预览**：`GET /api/models/endpoints` 接受 `interface_type`，按所选协议或仅凭 URL 的推断返回请求地址、协议和来源；`upstream`、`test` 探测把表单所选协议当作保存后的设置，按与任务相同的推断规则（含 `auth_header`）发出请求。地址解析统一在 `src/models/endpoints.ts`。
 - **迁移**：`providerStorage()` 在启动时增加 `provider_name` 列，并为没有名称的模型命名：同一范围内原按 `chat_url` 分组的模型得到同一个名称（主机名，重名加后缀，按地址排序保证结果确定），分组和协议保持不变；同一地址下手动协议不一致的模型按协议拆成不同供应商，使每个供应商只有一个协议。名称和协议都不是模型契约的一部分，修改它们不增加 `models.version`。
+
+## 工作台和任务分栏
+
+- `static/views/workbench.js` 根据现有路由、项目范围和授权菜单渲染模块栏。布局偏好按账号保存，个人视图额外按仓库分隔。退出登录时移除临时界面和对话框。
+- `static/views/task-board.js` 和任务列表共用 `GET /api/tasks` 的筛选与分页。任务卡片进入 `#/tasks/:id` 后只在来源项目和用户仍匹配时加载左侧看板，复用详情轮询和 `POST /api/tasks/:id/instructions`。未授权、任务结束或切换任务时移除输入框。
+- `static/overview/insights.js` 复用工作台的任务、角色、Issue、PR 和评估读取。专项报告按需请求当前项目下的 `board/extensions`、`runs` 和单次运行结果。控制台不执行扩展 HTML 或脚本，不跨域获取公开站点的私有数据。原有公开看板的独立域名和访问策略保持不变。

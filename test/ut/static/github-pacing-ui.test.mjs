@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -156,6 +157,6 @@ test('pacingStatusBody renders KPIs, 60-minute SVG chart, per-bucket water-level
   assert.ok(rectClasses.some(c => c.split(/\s+/).includes('pacing-meter-fill') && c.split(/\s+/).includes('is-danger')));
 
   // Strict CSP guard: newly added pacing renderer never uses inline style attributes.
-  const rateLimitsSrc = readConsoleScriptSync(new URL('../../../static/settings.js', import.meta.url).pathname);
+  const rateLimitsSrc = readConsoleScriptSync(fileURLToPath(new URL('../../../static/settings.js', import.meta.url)));
   assert.ok(!/pacingSvgEl\([^)]*style\s*:/.test(rateLimitsSrc), 'pacing SVG must not use inline style attributes');
 });

@@ -12,7 +12,10 @@ async function login(page, h, password) {
 
 async function desktopFrame(page, height = 900) {
   const sidebar = await page.locator('#console-sidebar').boundingBox();
-  const rail = await page.locator('#console-sidebar').evaluate(node => node.getBoundingClientRect().width);
+  const modules = await page.locator('#desk-rail').boundingBox();
+  expect(modules.x).toBe(0);
+  expect(sidebar.x).toBe(modules.width);
+  const rail = sidebar.x + sidebar.width;
   expect(sidebar.y).toBe(0);
   expect(Math.round(sidebar.height)).toBe(height);
   await expect(page.locator('body > header')).toBeHidden();

@@ -10,4 +10,6 @@
  * views/task-cards.js
  * views/github-gap-guidance.js
  * views/project-list.js
+ * views/workbench.js
+ * views/task-board.js
  */

@@ -199,6 +199,10 @@ test('repository overview renders 6-dim SVG radar with unknown axis, supports go
     await expect(findingsCard.locator('[data-action="finding-create-issue"]')).toHaveCount(0);
     await expect(findingsCard.locator('[data-action="finding-chat-assistant"]')).toHaveCount(2);
     const testingFindingBefore = findingsCard.locator('[data-finding-fingerprint="testing:hotspot-low-coverage:src/tasks/request.ts"]');
+    await testingFindingBefore.locator('[data-action="finding-new-task"]').click();
+    await expect(page.locator('.task-create-form textarea[name="goal"]')).toHaveValue('热点调度文件缺少边界单测');
+    await expect(page.locator('.task-create-form textarea[name="request"]')).toHaveValue(/热点调度文件/);
+    await page.goto(h.admin + '/#/projects/101/overview');
     await expect(testingFindingBefore.locator('[data-action="finding-chat-assistant"]')).toHaveText('与助手聊一聊');
 
     let autoAdoptGoalCount = 0;
@@ -436,6 +440,7 @@ test('repository overview renders 6-dim SVG radar with unknown axis, supports go
     await expect(viewerFindingsCard.locator('[data-action="snooze-finding"]')).toHaveCount(0);
     await expect(viewerFindingsCard.locator('[data-action="dismiss-finding"]')).toHaveCount(0);
     await expect(viewerFindingsCard.locator('[data-action="reopen-finding"]')).toHaveCount(0);
+    await expect(viewerFindingsCard.locator('[data-action="finding-new-task"]')).toHaveCount(0);
     await expect(viewerFindingsCard.locator('[data-action="finding-create-issue"]')).toHaveCount(0);
     await expect(viewerFindingsCard.locator('[data-action="finding-chat-assistant"]')).toHaveCount(2);
 

@@ -37,6 +37,7 @@ async function render(quiet = false) {
   $('filters').classList.toggle('project-filters',me.role !== 'super_admin');
   const params = listParams();
   // Only lists that render into #rows show its loading state; console pages draw their own and must not keep a stale one.
+  if (!quiet) $('desk-directory')?.remove();
   $('rows').dataset.view=tab;if(!quiet){$('rows').replaceChildren(...($('rows').hidden||consoleTabs.includes(tab)?[]:[consoleState(t('projects.list.loading_title'),t('projects.list.loading_text'),{tone:'loading'})]));listSignature='';$('count').textContent=t('projects.list.loading');$('rows').setAttribute('aria-busy','true');}
   if(tab==='costs'){try{await renderCosts(request);}finally{if(request===renderVersion)$('rows').removeAttribute('aria-busy');}return;}
   if(isIdentity){try{await renderIdentity();}finally{if(request===renderVersion)$('rows').removeAttribute('aria-busy');}return;}
@@ -143,6 +144,12 @@ async function render(quiet = false) {
     // line up across rows and organizations; the row keeps the selectors the rest of the console refreshes by.
     if (tab === 'projects' && !hiddenView) {
       const registered = row.registered !== false;
+      if (registered && typeof deskAnchor === 'function' && document.body.classList.contains('desk')) {
+        const links = element('div','','desk-project-links');
+        links.append(deskAnchor(consolePageAddress('overview/tasks?layout=board',row.id),t('nav.board')),
+          deskAnchor(consolePageAddress('overview?view=reports',row.id),deskText('仓库看板','Insights')));
+        content.append(links);
+      }
       line.classList.add('project-list-row'); line.dataset.repositoryId = row.id;
       content.classList.add('project-cell'); content.dataset.label = 'project'; content.dataset.colLabel = projectColumnText('project'); content.setAttribute('aria-labelledby', projectColumnId('project'));
       const cells = projectRowCells(row, installedView ? integrationMap.get(row.id) : null, installedView);
@@ -225,6 +232,9 @@ async function render(quiet = false) {
     else projectCheckRead('permissions', rows, 'permissions_checked_at');
   }
   if (tab === 'projects' && !hiddenView) drawProjectCheckStatus();
+  if (tab === 'projects' && !hiddenView && rows.length && typeof deskDirectory === 'function' && document.body.classList.contains('desk')) {
+    deskDirectory(rows,pendingRepositories,pendingRepositoriesError);
+  } else $('desk-directory')?.remove();
   if(staleIntegrations)refreshStaleIntegrations();
   if(installedView&&!hiddenView&&rows.some(row=>row.permissions_stale))refreshStalePermissions();
 }

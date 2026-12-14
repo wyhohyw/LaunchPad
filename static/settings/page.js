@@ -351,6 +351,7 @@ const settingsCards = {
     rerun.href = '#/settings/onboarding';
     rerun.dataset.testid = 'settings-rerun-onboarding';
     strip.append(element('p', '需要重新走公网入口、GitHub App、GitHub 登录或首批仓库接入步骤时，可重新打开向导。', 'muted'), rerun);
+    strip.classList.add('desk-access');
     return [strip, view.address.section, view.boardOrigin.section, view.tunnel.section, loginAccessCard(view.onboarding.github_login), externalCard];
   },
   // Unified GitHub connections page; single-account detail keeps its own address (#/settings/accounts/:id).

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ import { consoleAssets } from '../../../dist/console/assets.js';
 import { readConsoleScriptSync } from '../../../dist/console/modules.js';
 
 function loadOverviewModule() {
-  const source = readConsoleScriptSync(new URL('../../../static/overview.js', import.meta.url).pathname);
+  const source = readConsoleScriptSync(fileURLToPath(new URL('../../../static/overview.js', import.meta.url)));
   const ctx = createContext({
     console,
     Math,

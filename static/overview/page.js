@@ -827,7 +827,11 @@ function createCaretakingOverviewController({
 
       if (perms.can_write_tasks) {
         if (finding.state !== 'adopted') {
+          const draft = button('创建任务', () => newFindingTask(repositoryId, finding), 'btn-primary');
+          draft.dataset.action = 'finding-new-task';
+          actions.append(draft);
           const adoptBtn = button('采纳为内部目标', () => void handleAdoptFinding(finding), 'quiet');
+          adoptBtn.title = '只添加到目标与路线图，不会创建执行任务';
           adoptBtn.disabled = state.submitting;
           adoptBtn.dataset.action = 'adopt-finding';
           actions.append(adoptBtn);
@@ -1348,6 +1352,7 @@ function createCaretakingOverviewController({
     frag.append(renderHeaderCard(state.data));
 
     const grid = element('div', '', 'overview-main-grid');
+    grid.classList.add('desk-health-grid');
     const leftCol = element('div', '', 'overview-col');
     leftCol.append(renderRadarCard(state.data), renderTrendCard(state.data), renderFindingsCard(state.data));
 

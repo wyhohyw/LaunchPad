@@ -71,6 +71,8 @@ function computeTaskReturnLabel() {
     const isTaskList = proj.section === 'overview' && /^(tasks|active|queued|attention|all|completed)(?:[./]|$)/.test(item);
     const isIssues = proj.section === 'overview' && /^issues(?:[./]|$)/.test(item);
     const isPrs = proj.section === 'overview' && /^prs(?:[./]|$)/.test(item);
+    if (isTaskList && new URLSearchParams(location.hash.split('?')[1]).get('layout') === 'board') return '返回 ' + name + ' 任务看板';
+    if (proj.section === 'overview' && !item) return '返回 ' + name + (location.hash.includes('view=reports') ? ' 仓库看板' : ' 项目总览');
     const viewName = isTaskList ? '任务视图' : isIssues ? 'Issue 进展' : isPrs ? 'PR 进展' : proj.section === 'overview' ? '角色视图' : '项目页';
     return `返回 ${name} ${viewName}`;
   }
@@ -117,6 +119,7 @@ function focusRoleRunBlock(runId) {
 }
 
 function leaveTaskDetailPage() {
+  if (typeof clearDeskDetail === 'function') clearDeskDetail();
   clearTimeout(taskTimer);
   taskTimer = null;
   openTaskId = null;
@@ -164,6 +167,7 @@ function closeTaskDetail() {
 
 async function startTaskDetailSession(id, routeRequest = null) {
   ensureTaskDetailView();
+  if (typeof clearDeskDetail === 'function') clearDeskDetail();
   taskReadVersion++;
   ensureTaskFoldState(id);
   taskLogState = { id, logs: [], page: null, error: '', olderPending: false, roleRuns: [] };
@@ -337,6 +341,7 @@ async function refreshTask() {
     if (typeof applyDocumentTitle === 'function') applyDocumentTitle(false, null);
     keepOpen($('task-side'), () => renderTaskSide(detail, environment, roles, purposes));
     renderBrowserEvidence(detail);
+    if (typeof syncDeskDetail === 'function') syncDeskDetail(detail);
     if (!terminalStates.includes(detail.task.status)) {
       taskTimer = setTimeout(refreshTask, detail.task.status.startsWith('waiting_') ? 5000 : 2000);
     }
@@ -345,6 +350,7 @@ async function refreshTask() {
     taskPollError = readErrorText(err);
     const poll = pollAfterError(err, taskRetryDelay);
     if (poll.terminal) {
+      if (typeof clearDeskDetail === 'function') clearDeskDetail();
       resetTaskRendering();
       taskLogState = { id, logs: [], page: null, error: '', olderPending: false, roleRuns: [] };
       for (const part of ['timeline', 'role-runs-list', 'task-side', 'task-badges', 'task-actions', 'task-log-controls', 'task-goal-box', 'task-external-bar', 'task-flow-bar', 'task-fault-box', 'task-browser-evidence']) {

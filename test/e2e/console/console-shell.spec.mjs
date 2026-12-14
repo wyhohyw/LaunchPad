@@ -207,3 +207,50 @@ test('quick search keeps tasks and the waiting count within the selected project
     await expect(dialog).toBeHidden();
   } finally { await h.stop(); }
 });
+
+test('workbench keeps task context, sends instructions, and exposes project reports on mobile',async({page})=>{
+  const h=await harness(), errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try {
+    const {admin,password}=await setup(h),a=await account(admin);
+    await repository(admin,a.id,'101');
+    const now=Date.now(), board='#/projects/101/overview/tasks?layout=board';
+    h.store.run("INSERT INTO tasks(id,repository_id,kind,status,summary,input) VALUES('board-task','101','task.request','queued','检查重试用例',?)",JSON.stringify({generic:true,intent:'review',title:'检查重试用例'}));
+    h.store.run("INSERT INTO public_board_extensions(id,repository_id,slug,title,command,created_by,updated_by,created_at,updated_at) VALUES('ext-101','101','e2e','E2E','node build.mjs','u1','u1',?,?)",now,now);
+    h.store.run("INSERT INTO public_board_extension_runs(id,extension_id,repository_id,mode,trigger_kind,status,created_at) VALUES('ext-run-101','ext-101','101','publish','manual','succeeded',?)",now);
+    await page.setViewportSize({width:1440,height:860});
+    await login(page,h,password,'administrator',board);
+    const card=page.locator('.desk-card[data-task-id="board-task"]');
+    await expect(card).toContainText('检查重试用例');
+    await page.locator('.desk-views').click();
+    await page.locator('.desk-picker input').fill('回归');
+    await page.locator('.desk-picker form button').click();
+    await expect(page.locator('.desk-choices a')).toHaveAttribute('href',board);
+    await page.keyboard.press('Escape');
+    await card.click();
+    await expect(page.locator('#desk-related .desk-card[aria-current=true]')).toBeVisible();
+    await page.getByRole('button',{name:'执行记录',exact:true}).click();
+    await page.getByRole('button',{name:'任务属性',exact:true}).click();
+    await expect(page.locator('#task-archive-fold')).toHaveJSProperty('open',true);
+    await page.locator('#desk-composer textarea').fill('补充超时重试用例');
+    const sent=page.waitForResponse(r=>r.url().endsWith('/api/tasks/board-task/instructions') && r.request().method()==='POST');
+    await page.locator('#desk-composer button').click();
+    expect((await sent).ok()).toBe(true);
+    await expect(page.locator('#desk-composer [role=status]')).toContainText('已写入');
+    await page.locator('.task-detail-backbar a').first().click();
+    await expect(page).toHaveURL(h.admin+'/'+board);
+    await page.locator('.desk-layout').click();
+    await expect(page.locator('.task-row-open').first()).toBeVisible();
+    await page.locator('#desk-rail a[href$="/overview"]').click();
+    await expect(page.locator('.desk-stat')).toHaveCount(4);
+    await page.setViewportSize({width:375,height:770});
+    await page.locator('#console-section').selectOption(board);
+    await expect(card).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.locator('#console-section').selectOption('#/projects/101/overview?view=reports&panel=extensions');
+    await page.locator('.desk-run>summary').click();
+    await page.locator('.desk-run-item>summary').click();
+    await expect(page.locator('.desk-run-item')).toContainText('正式构建发布');
+    expect(errors).toEqual([]);
+  } finally {await h.stop();}
+});

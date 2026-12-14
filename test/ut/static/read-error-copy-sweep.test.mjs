@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -7,7 +8,7 @@ import { join, relative } from 'node:path';
 // Chrome, "NetworkError when attempting to fetch resource." in Firefox, "Load failed" in Safari) never reaches the page.
 // This guard scans the shipped console sources rather than one page: a new read card, inline read row or action receipt
 // that interpolates err.message directly fails here instead of waiting for a reviewer to find it.
-const ROOT = new URL('../../../static', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../../static', import.meta.url));
 
 const DISPLAY = [
   // element.textContent = err.message / innerHTML = err.message

@@ -166,3 +166,24 @@ async function renderNewTask(request) {
   });
   showReceipt(); await readContext();
 }
+
+function newFindingTask(repositoryId, finding) {
+  const id = String(repositoryId);
+  if (taskCreationOwner !== me.id) resetTaskCreation();
+  taskCreationOwner = me.id;
+  const existing = taskCreationDrafts.get(id);
+  if (existing && (existing.envelope || existing.sending || existing.receipt || [existing.request, existing.scope, existing.goal, existing.criteria].some(Boolean))) {
+    confirmDialog({
+      title: '已有任务草稿或回执',
+      body: ['先查看当前草稿或回执，完成处理后再从这条建议创建任务。'],
+      action: '打开已有内容', run: async () => { location.hash = consolePageAddress('new-task', id); }
+    });
+    return;
+  }
+  taskCreationDrafts.set(id, {
+    request: [finding.title, finding.detail, finding.suggestion].filter(Boolean).join('\n'),
+    goal: finding.title, scope: (finding.evidence || []).map(item => item.ref).filter(Boolean).join('\n') || '当前仓库',
+    criteria: finding.suggestion || '核对改进结果并提交验证依据', endpoint:'report', envelope:null, receipt:null, sending:false
+  });
+  location.hash = consolePageAddress('new-task',id);
+}
