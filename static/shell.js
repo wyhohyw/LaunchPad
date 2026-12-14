@@ -216,6 +216,7 @@ function syncConsoleShell() {
     permissionTarget.append(permission);
   }
   if (!signedIn || consoleOwner !== me.id) {
+    $('console-quick')?.close();
     if (typeof resetTaskCreation === 'function') resetTaskCreation();
     if (typeof resetKnowledgeFiles === 'function') resetKnowledgeFiles();
     if (typeof resetScheduleViews === 'function') resetScheduleViews();
@@ -231,6 +232,7 @@ function syncConsoleShell() {
     updateConsoleAssistant();
   }
   if (!signedIn) {
+    attentionRequest?.controller.abort(); attentionRequest = null;
     syncGlobalSettingsToolbar(false);
     $('console-section-region').hidden = true;
     permission?.replaceChildren();
@@ -249,6 +251,7 @@ function syncConsoleShell() {
   syncConsoleScope();
   const consoleProject = consoleScope(), repo = repositories.find(r => String(r.id) === consoleProject);
   syncConsoleNavigation(repo);
+  if (repo || !consoleProject) syncAttentionBadge(repo?.id);
   if (typeof syncManagementScope === 'function') syncManagementScope();
   syncScopePicker();
   const personal = !project && personalPage(), platform = tab === 'settings' && !personal;
@@ -351,7 +354,7 @@ async function renderConsoleInbox(request) {
   if (scopedRepo) eyebrow.prepend(`${scopeOrganization(scopedRepo)} / ${scopeRepository(scopedRepo)} · `);
   title.append(eyebrow, element('h1', '待处理'), element('p', '需要关注的真实任务；自动排队和正常执行不计入。具体操作以当前权限和任务回执为准。', 'muted'));
   const filters = element('div', '', 'console-inbox-filters');
-  filters.append(button('刷新待处理', () => renderConsoleInbox(++renderVersion), 'btn-secondary'));
+  filters.append(button('刷新待处理', () => { syncAttentionBadge(id, true); return renderConsoleInbox(++renderVersion); }, 'btn-secondary'));
   head.append(title, filters); page.replaceChildren(head);
   // #934: start requests (#933) wait for a super administrator before any task exists, so they head the inbox.
   if (!id && me.role === 'super_admin' && typeof renderStartRequests === 'function') {
@@ -444,6 +447,7 @@ function consoleIcon(name) {
   return svg;
 }
 consoleIcon.shapes = {
+  search: [['circle', { cx: '10', cy: '10', r: '6.5' }], ['path', { d: 'm15 15 5 5' }]],
   home: [['path', { d: 'M4 11.5 12 4l8 7.5' }], ['path', { d: 'M6 10.8V20a1 1 0 0 0 1 1h3.5v-6h3v6H17a1 1 0 0 0 1-1v-9.2' }]],
   board: [['rect', { x: '3.5', y: '4', width: '5', height: '16', rx: '1' }], ['rect', { x: '9.5', y: '4', width: '5', height: '10', rx: '1' }], ['rect', { x: '15.5', y: '4', width: '5', height: '13', rx: '1' }]],
   inbox: [['path', { d: 'M4 13h4l1.2 2.4a1 1 0 0 0 .9.6h3.8a1 1 0 0 0 .9-.6L16 13h4' }], ['path', { d: 'M5.5 13 7 20h10l1.5-7' }], ['path', { d: 'M12 4v8' }], ['path', { d: 'M8.5 8.5 12 12l3.5-3.5' }]],
@@ -515,6 +519,143 @@ function consoleIconName(href) {
   return 'link';
 }
 
+// The badge follows the active repository and the same authorized task summary as the board.
+let attentionRequest;
+function syncAttentionBadge(repo, force = false) {
+  const key = me ? JSON.stringify([me.id, repo || '', location.hash]) : '';
+  const links = [$('console-inbox-link'), document.querySelector('#console-mobile-nav [data-page="inbox"]')].filter(Boolean);
+  const paint = n => {
+    for (const link of links) {
+      if (n > 0) {
+        link.setAttribute('aria-label', t('nav.inbox'));
+        link.dataset.waiting = n > 99 ? '99+' : String(n);
+        link.setAttribute('aria-description', t('quick.waiting', { count: n }));
+      } else {
+        delete link.dataset.waiting;
+        link.removeAttribute('aria-description');
+      }
+    }
+  };
+  if (!force && key && attentionRequest?.key === key && Date.now() < attentionRequest.until) {
+    paint(attentionRequest.count); return;
+  }
+  attentionRequest?.controller.abort();
+  paint(0);
+  if (!key || sessionExpired) { attentionRequest = null; return; }
+  const req = attentionRequest = { key, until: Date.now() + 30000, controller: new AbortController() };
+  const params = new URLSearchParams({ limit: '1', summary: '1' });
+  if (repo) params.set('repository_id', repo);
+  api('/api/tasks?' + params, 'GET', undefined, { signal: req.controller.signal }).then(result => {
+    if (req !== attentionRequest || !me || sessionExpired) return;
+    req.count = result.summary?.attention;
+    paint(req.count);
+  }).catch(() => { if (req === attentionRequest) attentionRequest = null; });
+}
+
+function initQuickSearch(scope, mobileScope) {
+  const dialog = element('dialog', '', 'quick-dialog');
+  dialog.id = 'console-quick';
+  const head = element('div', '', 'quick-head'), input = document.createElement('input');
+  const dismiss = button('×', () => dialog.close(), 'quiet quick-close');
+  const list = element('div', '', 'quick-results'), feedback = element('div', '', 'quick-feedback');
+  input.type = 'search'; input.maxLength = 200; input.autocomplete = 'off';
+  feedback.setAttribute('role', 'status');
+  head.append(consoleIcon('search'), input, dismiss);
+  dialog.append(head, list, feedback);
+  document.body.append(dialog);
+  let controller, timer;
+  function cancel() { clearTimeout(timer); controller?.abort(); }
+  function render() {
+    cancel();
+    list.replaceChildren();
+    const query = input.value.trim(), term = query.toLocaleLowerCase();
+    const id = consoleScope(), match = value => value.toLocaleLowerCase().includes(term);
+    const add = (label, icon, action, hint) => {
+      const option = button('', () => { dialog.close(); action(); }, 'quiet quick-result');
+      option.append(consoleIcon(icon), element('span', label));
+      if (hint) option.append(element('small', hint));
+      list.append(option);
+    };
+    const page = (label, href) => {
+      if (match(label)) add(label, consoleIconName(href), () => { location.hash = href; });
+    };
+    const targets = new Map();
+    if (id) targets.set(consolePageAddress('overview/tasks', id), t('nav.board'));
+    targets.set(consolePageAddress('new-task', id), t('nav.new_task').replace(/^[+＋]\s*/, ''));
+    for (const link of document.querySelectorAll('#tabs [data-console-nav], #console-identity-prefs')) {
+      targets.set(link.getAttribute('href'), link.textContent.trim());
+    }
+    if (id) for (const [key, title] of visibleProjectSettingsSections()) {
+      const path = consolePageAddress(key, id);
+      if (!targets.has(path)) targets.set(path, title);
+    }
+    for (const [href, label] of targets) page(label, href);
+    for (const repo of repositories.filter(row => match(row.full_name)).slice(0, 6)) {
+      add(repo.full_name, 'home', () => chooseConsoleScope(String(repo.id)).catch(error), t('nav.switch_project'));
+    }
+    list.scrollTop = 0;
+    feedback.textContent = query ? t('quick.loading') : t('quick.hint');
+    if (!query) return;
+    const params = new URLSearchParams({ q: query, limit: '8' });
+    if (id) params.set('repository_id', id);
+    const { signal } = controller = new AbortController();
+    timer = setTimeout(async () => {
+      try {
+        const { tasks } = await api('/api/tasks?' + params, 'GET', undefined, { signal });
+        if (signal.aborted || !dialog.open || sessionExpired) return;
+        for (const task of tasks) {
+          add(task.summary || task.id, 'board', () => openTask(task.id).catch(error), task.full_name || task.id);
+        }
+        feedback.textContent = list.childElementCount ? t('quick.hint') : t('quick.empty');
+      } catch {
+        if (!signal.aborted) feedback.textContent = t('quick.error');
+      }
+    }, 200);
+  }
+  function open() {
+    if (!me || sessionExpired || $('workspace').hidden || document.querySelector('dialog[open], [role=dialog][aria-modal=true]:not([hidden])')) return;
+    setAccountMenu(false);
+    const label = t('quick.placeholder');
+    dialog.setAttribute('aria-label', t('quick.title'));
+    input.placeholder = label; input.setAttribute('aria-label', label);
+    dismiss.setAttribute('aria-label', t('quick.close'));
+    input.value = ''; render(); dialog.showModal(); input.focus();
+  }
+  for (const parent of [scope, mobileScope]) {
+    const trigger = button('', open, 'quiet quick-trigger');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', dialog.id);
+    const caption = element('span', t('quick.title')); caption.dataset.i18n = 'quick.title';
+    trigger.append(consoleIcon('search'), caption);
+    if (parent === scope) {
+      const shortcut = element('kbd', /Mac/.test(navigator.platform) ? '⌘ /' : 'Ctrl /');
+      shortcut.setAttribute('aria-hidden', 'true'); trigger.append(shortcut);
+    }
+    parent.append(trigger);
+  }
+  input.addEventListener('input', render);
+  dialog.addEventListener('close', () => { cancel(); input.value = ''; list.replaceChildren(); });
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dialog.close(); return; }
+    if (event.key === 'Enter' && event.target === input) {
+      if (!input.value.trim() || feedback.textContent !== t('quick.loading')) list.firstElementChild?.click();
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const choices = [input, ...list.children], delta = event.key === 'ArrowDown' ? 1 : -1;
+    choices[(choices.indexOf(event.target) + delta + choices.length) % choices.length].focus();
+  });
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === '/' && me && !event.isComposing && !event.altKey && !event.defaultPrevented && !event.target.closest('.management-input, [contenteditable=true]')) {
+      event.preventDefault(); open();
+    }
+  });
+  window.addEventListener('hashchange', () => { if (dialog.open) dialog.close(); });
+  $('refresh').addEventListener('click', () => syncAttentionBadge(consoleScope(), true));
+}
+
 function initConsoleShell() {
   const sidebar = $('console-sidebar'), header = document.querySelector('body > header');
   new ResizeObserver(() => syncConsoleHeaderHeight()).observe(header);
@@ -538,6 +679,7 @@ function initConsoleShell() {
   const sectionRegion = element('div', '', 'console-section-region'); sectionRegion.id = 'console-section-region'; sectionRegion.hidden = true;
   const mobileScope = element('div', '', 'console-mobile-scope'); mobileScope.id = 'console-mobile-scope'; mobileScope.hidden = true;
   mobileScope.append(scopePickerButton('console-mobile-project'));
+  initQuickSearch(scope, mobileScope);
   $('main-content').prepend(mobileScope, platformHeader, sectionRegion, secondary);
   // The fixed assistant page and the board's filter scroller share the space the mobile range bar consumes.
   new ResizeObserver(() => {

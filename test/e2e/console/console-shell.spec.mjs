@@ -170,3 +170,40 @@ test('permissions, in-flight navigation, keyboard and history keep their boundar
     await page.locator('#console-account').click();await page.locator('#console-account-menu').getByRole('button',{name:'退出登录',exact:true}).click();await expect(page.locator('#console-mobile-nav')).toBeHidden();await expect(page.locator('#console-sidebar')).toBeHidden();
   }finally{await h.stop();}
 });
+
+test('quick search keeps tasks and the waiting count within the selected project', async ({ page }) => {
+  const h = await harness();
+  try {
+    const { admin, password } = await setup(h), a = await account(admin);
+    await repository(admin, a.id, '101');
+    await repository(admin, a.id, '102');
+    for (const [id, repo, status] of [['first', '101', 'failed'], ['other', '102', 'paused'], ['normal', '101', 'queued']]) {
+      h.store.run("INSERT INTO tasks(id,repository_id,kind,status,summary) VALUES(?,?,'review.issue',?,?)", id, repo, status, '构建检查 ' + id);
+    }
+    await login(page, h, password, 'administrator', '#/projects/101/inbox');
+    const badge = page.locator('#console-inbox-link');
+    await expect(badge).toHaveAttribute('data-waiting', '1');
+    await page.keyboard.press('Control+/');
+    const dialog = page.getByRole('dialog', { name: '快捷搜索' });
+    const input = dialog.getByRole('searchbox');
+    await expect(input).toBeFocused();
+    await input.fill('构建检查');
+    await expect(dialog.locator('.quick-result')).toHaveCount(2);
+    await expect(dialog).not.toContainText('构建检查 other');
+    await input.fill('构建检查 first');
+    await expect(dialog.locator('.quick-result')).toHaveCount(1);
+    await input.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#task-title')).toHaveText('构建检查 first');
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.goto(h.admin + '/#/projects');
+    await expect(page.locator('#console-mobile-nav [data-page=inbox]')).toHaveAttribute('data-waiting', '2');
+    await page.locator('.console-mobile-scope .quick-trigger').click();
+    await expect(input).toBeFocused();
+    await input.fill('构建检查');
+    await expect(dialog.locator('.quick-result')).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await input.press('Escape');
+    await expect(dialog).toBeHidden();
+  } finally { await h.stop(); }
+});
