@@ -1,12 +1,5 @@
-async function renderSettings(request) {
-  // #1555 Slice 4: Global Settings is strictly super-admin-only. Never render or issue global reads for other roles.
-  if (typeof me === 'object' && me && me.role !== 'super_admin') {
-    $('settings-panel')?.replaceChildren();
-    return;
-  }
-  // Named apart from the page's own route(): the error card's 重新加载 asks the page to redraw this address.
-  const address = settingsRoute(), section = address.section, activeNav = section === 'onboarding' ? 'access' : section;
-  const nav = element('nav', '', 'project-nav'), content = element('div', '', 'project-content'), body = element('div', '', 'project-body settings-body');
+function settingsCategoryNav(activeNav) {
+  const nav = element('nav', '', 'project-nav');
   nav.setAttribute('aria-label', '全局设置类别');
   const groups = visibleSettingsGroups();
   for (const [groupTitle, items] of groups) {
@@ -17,6 +10,18 @@ async function renderSettings(request) {
       nav.append(item);
     }
   }
+  return nav;
+}
+
+async function renderSettings(request) {
+  // #1555 Slice 4: Global Settings is strictly super-admin-only. Never render or issue global reads for other roles.
+  if (typeof me === 'object' && me && me.role !== 'super_admin') {
+    $('settings-panel')?.replaceChildren();
+    return;
+  }
+  // Named apart from the page's own route(): the error card's 重新加载 asks the page to redraw this address.
+  const address = settingsRoute(), section = address.section, activeNav = section === 'onboarding' ? 'access' : section;
+  const nav = settingsCategoryNav(activeNav), content = element('div', '', 'project-content'), body = element('div', '', 'project-body settings-body');
   const isProjectsList = section === 'projects' && (!address.id || /^(list|hidden)\.\d+$/.test(address.id));
   const showSubtabs = (section !== 'feishu' || address.subtab) && Object.hasOwn(settingsSubTabDefs, section) && (!address.id || isProjectsList);
   const subtabs = showSubtabs ? settingsSubTabs(section, address.subtab) : null;

@@ -623,6 +623,7 @@ body.desk main#main-content { max-width:none; padding:0 20px 30px; }
 .desk #console-sidebar #tabs .console-icon { height:17px; width:17px; flex:none; }
 .desk #console-sidebar #tabs .console-nav-label { font-size:12px; font-weight:500; color:var(--desk-dim); margin:13px 9px 6px; padding:0; }
 .desk #console-sidebar #console-secondary-nav { margin:0; }
+.desk #console-sidebar #desk-context .project-nav,
 .desk #console-sidebar #console-secondary-nav .project-nav { display:flex; align-items:stretch; flex-direction:column; width:100%; padding:0; margin:0; gap:1px; border:0; box-shadow:none; background:none; }
 #desk-switch { width:100%; font-weight:500; font-size:12px; min-height:26px; padding:3px; color:var(--desk-dim); background:transparent; border:none; }
 #desk-switch:hover { background:var(--desk-tint); color:var(--desk-purple); }
@@ -916,14 +917,25 @@ body.desk main#main-content { max-width:none; padding:0 20px 30px; }
   .desk-settings #console-sidebar #tabs :is(.desk-link,.project-nav a) { gap:10px; padding:7px 10px; min-height:36px; text-align:left; }
   .desk-settings #console-sidebar #tabs .console-nav-label { border:0; margin:22px 10px 5px; line-height:18px; }
   .desk-settings #console-sidebar #tabs .project-nav > .console-nav-label:first-child { margin-top:12px; }
-  .desk-settings #console-sidebar .console-sidebar-meta { order:5; padding:6px 0 0; }
-  .desk-settings #console-sidebar .console-sidebar-meta:not(.desk-show-account) > :not(#desk-profile) { display:none; }
+  .desk-settings #console-sidebar .console-sidebar-meta { position:relative; order:5; padding:6px 0 0; }
+  .desk-settings #desk-account-menu:not([hidden]) {
+    position:absolute; inset:auto 0 100%; z-index:2; display:flex; flex-direction:column; gap:4px;
+    max-height:calc(100dvh - 124px); overflow:auto; padding:6px; border:1px solid var(--color-border);
+    border-radius:10px; background:var(--color-surface); box-shadow:0 5px 18px #1820381c;
+  }
+  .desk-settings #desk-account-menu #identity { order:-1; }
+  .desk-settings #desk-account-menu #desk-switch { order:1; border-top:1px solid var(--color-border); border-radius:0; padding-top:7px; }
   .desk-settings #console-sidebar #desk-profile { display:flex; align-items:center; gap:10px; width:100%; padding:5px 4px; background:none; font-size:13px; color:var(--desk-dim); border:none; box-shadow:none; }
+  .desk-settings #desk-account-links { display:grid; gap:2px; }
+  .desk-settings #desk-account-links a { display:flex; align-items:center; gap:7px; padding:7px; border-radius:6px; font-size:13px; color:var(--desk-ink); text-decoration:none; }
+  .desk-settings #desk-account-links svg { width:15px; height:15px; flex:none; }
+  .desk-settings #desk-account-links a:hover,
+  .desk-settings #console-sidebar #desk-profile[aria-expanded=true],
   .desk-settings #console-sidebar #desk-profile:hover { background:var(--desk-tint); }
   #desk-profile b { display:grid; place-items:center; background:var(--desk-tint); color:var(--desk-purple); border-radius:7px; height:27px; min-width:27px; font-size:11px; }
   #desk-profile span:first-of-type { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   #desk-profile span:last-of-type { margin-left:auto; font-size:18px; }
-  #desk-profile[aria-expanded=true] span:last-of-type { transform:rotate(90deg); }
+  #desk-profile[aria-expanded=true] span:last-of-type { transform:rotate(-90deg); }
   .desk-settings #desk-bar { margin-bottom:0; }
   .desk-settings #console-platform-header {
     margin:0 -20px 16px; padding:16px 20px; min-height:66px; background:white; border-bottom:1px solid var(--desk-line);
@@ -1040,3 +1052,9 @@ body.desk main#main-content { max-width:none; padding:0 20px 30px; }
   .desk #workspace .connection-tabs ~ * .feishu-binding-layout { grid-template-columns:minmax(0,1fr); }
   .desk #workspace .connection-tabs ~ * .connection-facts { grid-template-columns:minmax(0,1fr); }
 }
+
+.desk #desk-settings-back { display:inline-flex; align-items:center; min-height:34px; margin:0 0 8px; color:var(--desk-purple); text-decoration:none; font-size:14px; }
+.desk #desk-settings-back:hover { text-decoration:underline; }
+.desk-settings main #console-secondary-nav:not([hidden]) { display:block; min-width:0; }
+.desk-settings main #console-secondary-nav .project-nav { flex-wrap:nowrap; overflow-x:auto; }
+.desk-settings main #console-secondary-nav .project-nav a { flex:none; }

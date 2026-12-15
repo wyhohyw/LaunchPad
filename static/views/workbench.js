@@ -35,7 +35,44 @@ function deskPreference(key, value) {
     localStorage.setItem(name, value);
   } catch { /* Storage can be disabled. */ }
 }
+// Keep the exact settings tab on each personal history entry, including after a reload.
+let deskSettingsOrigin = null;
+function deskAccountBack(platform, personal) {
+  if (me.role !== 'super_admin' || (!platform && !personal)) {
+    deskSettingsOrigin = null;
+    return '';
+  }
+  if (platform) {
+    deskSettingsOrigin = { user: me.id, hash: location.hash };
+    return '';
+  }
+  const origin = history.state?.deskSettingsOrigin || deskSettingsOrigin;
+  if (origin?.user !== me.id || !origin.hash.startsWith('#/settings/')) return '';
+  deskSettingsOrigin = origin;
+  if (!history.state?.deskSettingsOrigin) history.replaceState({ ...history.state, deskSettingsOrigin }, '');
+  return origin.hash;
+}
+function deskAccountOpen(open) {
+  const profile = $('desk-profile');
+  if (!profile) return;
+  profile.setAttribute('aria-expanded', String(open));
+  $('desk-account-menu').hidden = !open;
+}
+function dismissDeskAccount(event) {
+  if ($('desk-profile')?.getAttribute('aria-expanded') === 'true' && !event.target.closest('#console-sidebar-meta')) deskAccountOpen(false);
+}
+document.addEventListener('focusin', dismissDeskAccount);
+document.addEventListener('click', dismissDeskAccount);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('desk-profile')?.getAttribute('aria-expanded') === 'true') {
+    deskAccountOpen(false);
+    $('desk-profile').focus();
+  }
+});
+window.addEventListener('hashchange', () => deskAccountOpen(false));
 function resetDesk() {
+  deskSettingsOrigin = null;
+  $('desk-settings-back')?.remove();
   deskSettingsPanel(false);
   document.querySelectorAll('.desk-picker[open]').forEach(dialog => dialog.close());
   document.body.classList.remove('desk', 'desk-folded', 'desk-menu-open');
@@ -44,16 +81,28 @@ function resetDesk() {
   if (secondary && secondary.parentNode !== $('main-content')) $('console-section-region').after(secondary);
 }
 const deskSettingsWidth = matchMedia('(min-width:540px)');
-deskSettingsWidth.addEventListener('change', () => { if (tab === 'settings') syncConsoleShell(); });
+deskSettingsWidth.addEventListener('change', () => { if (tab === 'settings' || personalPage()) syncConsoleShell(); });
 // The workbench reuses the same permission-filtered category menu as the classic shell.
 // Keep the workspace links directly below it, without a second copy of project navigation.
-function deskSettingsPanel(enabled) {
+function deskCategoryIcons(category) {
+  if (category) {
+    for (const a of category.querySelectorAll('a')) {
+      if (a.querySelector('svg')) continue;
+      const href = a.getAttribute('href');
+      const icons = { access:'webhook', github:'book', feishu:'message', models:'package', computers:'monitor', nodes:'pulse', projects:'users', operations:'gear' };
+      a.prepend(consoleIcon(icons[href.split('/').pop()] || 'gear'));
+    }
+  }
+}
+function deskSettingsPanel(enabled, back) {
   const root = document.body, menu = $('console-secondary-nav'), brand = document.querySelector('#console-sidebar .console-sidebar-brand');
   root.classList.toggle('desk-settings', enabled);
   if (!enabled) {
     $('desk-settings-title')?.remove();
     $('desk-profile')?.remove();
-    $('console-sidebar-meta').classList.remove('desk-show-account');
+    $('desk-account-links')?.remove();
+    const popup = $('desk-account-menu');
+    if (popup) popup.replaceWith(...popup.children);
     return;
   }
   let title = $('desk-settings-title');
@@ -63,24 +112,35 @@ function deskSettingsPanel(enabled) {
     brand.prepend(title);
   }
   title.textContent = t('nav.settings');
-  const category = menu.querySelector('.project-nav');
-  if (category) {
-    for (const a of category.querySelectorAll('a')) {
-      if (a.querySelector('svg')) continue;
-      const href = a.getAttribute('href');
-      const icons = { access:'webhook', github:'book', feishu:'message', models:'package', computers:'monitor', nodes:'pulse', projects:'users', operations:'gear' };
-      a.prepend(consoleIcon(icons[href.split('/').pop()] || 'gear'));
-    }
-  }
+  if (!back) deskCategoryIcons(menu.querySelector('.project-nav'));
   let profile = $('desk-profile');
   if (!profile) {
     const meta = $('console-sidebar-meta');
-    profile = button('', () => {
-      profile.setAttribute('aria-expanded', String(meta.classList.toggle('desk-show-account')));
-    }, 'quiet desk-profile');
+    const popup = element('div');
+    popup.id = 'desk-account-menu';
+    popup.hidden = true;
+    popup.addEventListener('click', event => {
+      if (event.target.closest('a')) deskAccountOpen(false);
+    });
+    profile = button('', () => deskAccountOpen(popup.hidden), 'quiet desk-profile');
+    profile.setAttribute('aria-controls', popup.id);
     profile.id = 'desk-profile';
     profile.setAttribute('aria-expanded', 'false');
-    meta.append(profile);
+    const shortcuts = element('div');
+    shortcuts.id = 'desk-account-links';
+    if ($('identity').parentElement === meta) popup.append($('identity'));
+    popup.append(shortcuts, $('desk-switch'));
+    meta.append(profile, popup);
+  }
+  const shortcuts = $('desk-account-links');
+  const mode = document.documentElement.lang + ':' + consoleMedia.matches;
+  if (shortcuts.dataset.mode !== mode) {
+    shortcuts.dataset.mode = mode;
+    // The native identity controls move to the header on small screens.
+    shortcuts.replaceChildren(
+      ...(consoleMedia.matches ? [deskAnchor('#/identity', t('nav.preferences'), 'user')] : []),
+      deskAnchor('#/identity/feishu', t('nav.feishu'), 'message'),
+      deskAnchor('#/identity/agent-tokens', t('nav.agent_tokens'), 'package'));
   }
   const name = userDisplayName(me);
   profile.replaceChildren(element('b', name.slice(0, 2).toUpperCase()), element('span', name), element('span', '›'));
@@ -127,11 +187,25 @@ function syncDesk(repo, project, platform, personal) {
   root.classList.toggle('desk-folded', !classic && deskPreference('folded') === 'yes');
   const secondary = $('console-secondary-nav');
   const panel = $('tabs');
-  const showSettings = !classic && platform && deskSettingsWidth.matches;
-  deskSettingsPanel(showSettings);
-  if (classic || (mobile && !showSettings)) {
+  const back = classic ? '' : deskAccountBack(platform, personal);
+  const showSettings = !classic && (platform || !!back) && deskSettingsWidth.matches;
+  deskSettingsPanel(showSettings, back);
+  if (classic || back || (mobile && !showSettings)) {
     if (secondary.parentNode !== $('main-content')) $('console-section-region').after(secondary);
   } else if (secondary.parentNode !== panel) panel.prepend(secondary);
+  if (!back) $('desk-settings-back')?.remove();
+  else {
+    const link = $('desk-settings-back') || element('a');
+    link.id = 'desk-settings-back';
+    link.href = back;
+    link.textContent = deskText('← 返回全局设置', '← Back to global settings');
+    if (!link.isConnected) secondary.before(link);
+    const active = secondary.querySelector('[aria-current="page"]');
+    if (showSettings && active) {
+      const row = active.parentElement;
+      row.scrollLeft += active.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - active.offsetWidth) / 2;
+    }
+  }
   if (classic) {
     for (const key of ['desk-rail','desk-context','desk-bar','desk-extra']) $(key)?.remove();
     root.classList.remove('desk-menu-open');
@@ -215,7 +289,7 @@ function syncDesk(repo, project, platform, personal) {
   }
   const selected = platform && secondary.querySelector('a[aria-current="page"]')?.textContent;
   if (selected && $('page-title')) $('page-title').textContent = selected;
-  const signature = JSON.stringify([selected, showSettings, me.id, me.role, mod, id, repo?.full_name, links, location.hash, mobile, labels.project]);
+  const signature = JSON.stringify([selected, showSettings, back, me.id, me.role, mod, id, repo?.full_name, links, location.hash, mobile, labels.project]);
   if (bar.dataset.signature === signature) return;
   bar.dataset.signature = signature;
   root.classList.remove('desk-menu-open');
@@ -231,7 +305,7 @@ function syncDesk(repo, project, platform, personal) {
     if (!id && ['repo', 'roles', 'tasks', 'auto'].includes(key)) {
       control = button('', () => deskModulePicker(labels[key], page), 'quiet');
       control.append(consoleIcon(icon), element('span', labels[key]));
-    } else control = deskAnchor(path(page),labels[key],icon);
+    } else control = deskAnchor(key === 'settings' && back ? back : path(page),labels[key],icon);
     if (key === mod) control.setAttribute('aria-current','true');
     control.dataset.module = key;
     control.title = key === 'costs' ? t('nav.costs') : labels[key];
@@ -241,10 +315,19 @@ function syncDesk(repo, project, platform, personal) {
   if (mobile) updateConsoleAssistant();
   context.replaceChildren();
   if (showSettings) {
+    if (back) {
+      const categories = settingsCategoryNav(null);
+      deskCategoryIcons(categories);
+      context.append(categories);
+    }
     context.append(element('p',deskText('工作空间','Workspace'),'console-nav-label'),
       deskAnchor('#/identity/agent-tokens',t('nav.agent_tokens'),'package','desk-link'),
       deskAnchor('#/identity',t('nav.preferences'),'user','desk-link'),
       deskAnchor('#/costs',deskText('全部用量与成本','All usage'),'chart','desk-link'));
+    if (back) {
+      const active = location.hash.startsWith('#/identity/agent-tokens') ? '#/identity/agent-tokens' : '#/identity';
+      context.querySelector('a[href="' + active + '"]').setAttribute('aria-current', 'location');
+    }
   }
   if (links.length) context.append(element('p',labels[mod],'console-nav-label'));
   for (const {label, href, icon, active} of links) {
@@ -259,7 +342,7 @@ function syncDesk(repo, project, platform, personal) {
   fold.append(consoleIcon('board'));
   fold.title = deskText('展开或收起导航','Toggle navigation'); fold.setAttribute('aria-label',fold.title);
   const scope = button('', () => openScopePicker(scope), 'quiet desk-scope');
-  scope.append(consoleIcon('folder'), element('span', repo && !platform ? scopeRepository(repo) : deskText('工作空间','Workspace')),element('small','⌄'));
+  scope.append(consoleIcon('folder'), element('span', repo && !platform && !back ? scopeRepository(repo) : deskText('工作空间','Workspace')),element('small','⌄'));
   scope.title = t('nav.switch_project');
   const caption = selected || links.find(link => link.active)?.label || (project ? projectSectionCaption(part) : platform ? t('nav.settings') : personal ? t('nav.preferences') : labels[mod]);
   bar.replaceChildren(fold,scope,element('span','/'));

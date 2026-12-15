@@ -156,6 +156,23 @@ test.describe('console-addresses', () => {
         await expect(nav.locator('[aria-current=page]')).toHaveText(caption);
         await expect.poll(cards).toEqual(shown);
       }
+      const profile = page.locator('#desk-profile');
+      await profile.click();
+      await expect(profile).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.getByTestId('settings-tab-projects-users')).toHaveAttribute('aria-current', 'page');
+      await page.keyboard.press('Escape');
+      await expect(profile).toBeFocused();
+      await expect(profile).toHaveAttribute('aria-expanded', 'false');
+      await profile.click();
+      await page.locator('#console-identity-prefs').click();
+      const back = page.locator('#desk-settings-back');
+      await expect(back).toHaveAttribute('href', '#/settings/projects?tab=users');
+      await expect(page.locator('#desk-context a[href="#/settings/github"]')).toBeVisible();
+      await page.locator('#console-secondary-nav a[href="#/identity/feishu"]').click();
+      await expect(page).toHaveURL(/#\/identity\/feishu$/);
+      await page.reload();
+      await back.click();
+      await expect(page.getByTestId('settings-tab-projects-users')).toHaveAttribute('aria-current', 'page');
       // Controls of the projects list stay with it.
       await expect(page.locator('#hidden-filter-label')).toBeHidden(); await expect(page.locator('#sync')).toBeHidden();
       await page.reload(); await expect(nav.locator('[aria-current=page]')).toHaveText('项目与用户'); await expect(page.getByTestId('settings-tab-projects-users')).toHaveAttribute('aria-current', 'page'); await expect(page.locator('#settings-panel')).toContainText('administrator');

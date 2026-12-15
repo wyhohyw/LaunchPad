@@ -195,7 +195,7 @@ function syncConsoleShell() {
   // Move shared language icon button into the desktop sidebar brand header and account controls into the sidebar footer,
   // returning both to the compact header on phones or signed-out screens without recreating DOM nodes or dropping listeners.
   const localeTarget = desktopShell ? document.querySelector('#console-sidebar > .console-sidebar-brand') : $('header-tools');
-  const identityTarget = desktopShell ? $('console-sidebar-meta') : $('header-tools');
+  const identityTarget = desktopShell ? ($('desk-account-menu') || $('console-sidebar-meta')) : $('header-tools');
   const localeSwitch = $('locale-switch'), identityBox = $('identity');
   if (localeSwitch && localeTarget && localeSwitch.parentElement !== localeTarget) {
     if (typeof setLocaleMenu === 'function') setLocaleMenu(false);
